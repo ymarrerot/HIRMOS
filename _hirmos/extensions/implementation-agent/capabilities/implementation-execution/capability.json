@@ -1,7 +1,7 @@
 {
   "id": "implementation-execution",
   "extension": "implementation-agent",
-  "summary": "Perform authorized project-file changes for a specific implementation unit and record execution evidence.",
+  "summary": "Perform authorized project-file changes under an applicable sealed implementation unit or accepted lightweight session scope and record execution evidence.",
   "lifecycle_stage": "implementation",
   "entrypoints": {
     "default": "entrypoints/default.md"
@@ -9,17 +9,17 @@
   "activation": {
     "default": "conditional",
     "triggers": [
-      "an implementation unit is approved/authorized and project-file changes are in scope"
+      "an implementation unit is approved/authorized or a lightweight no-IU session scope is accepted and project-file changes are authorized"
     ]
   },
   "requires_artifacts": [
-    "_hirmos/session/implementation-units/IU-<unit-id>.md",
+    "_hirmos/session/implementation-units/IU-<unit-id>.md when IU mode applies",
     "_hirmos/session/SESSION_SCOPE.md",
     "_hirmos/session/unresolved-items.md"
   ],
   "produces_artifacts": [
     "project files when authorized",
-    "_hirmos/session/implementation-units/IU-<unit-id>.md",
+    "_hirmos/session/implementation-units/IU-<unit-id>.md when applicable, otherwise existing session evidence",
     "_hirmos/session/SESSION_LEDGER.md"
   ],
   "execution_controls": [
@@ -29,5 +29,15 @@
   "unresolved_items": {
     "producer": true,
     "required_when_material": true
+  },
+  "collaboration": {
+    "version": 1,
+    "activity": "implementation_execution",
+    "role": "implementation_engineer",
+    "command": "hirmos continue",
+    "milestone": "authorized_assignment_ready",
+    "participation": "recommended",
+    "access": "isolated_candidate",
+    "task": "Implement and test the exact authorized assignment in the separate product copy, using the sealed IU when applicable or accepted lightweight Session Scope. Preserve accepted scope, existing valid tests and all other files. Return the implementation candidate, actual validation evidence, result contract and limitations; do not edit live project governance or integrate."
   }
 }

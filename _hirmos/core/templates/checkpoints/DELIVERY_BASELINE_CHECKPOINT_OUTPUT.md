@@ -17,6 +17,10 @@ Delivery Baseline — Review or Change
 
 Summarize the delivery/release/change requested in plain language. Use domain language first. Avoid low-level implementation detail unless it affects scope, cost, risk, phase coverage, or review.
 
+### Proposed system delivery roadmap (when the requested outcome spans multiple deliveries)
+
+Summarize the whole requested outcome, not just the selected delivery. Show every defined delivery ID/name, intended outcome, sequence and material dependencies, with the real roadmap and preliminary scope paths. Explain conditional, deferred, excluded or unresolved allocations and the project-wide coverage assessment; distinguish planning accountability from detailed requirements resolution. State why the selected delivery comes first. Future deliveries remain provisional and require their own baseline; accepting the selected baseline does not accept or authorize future deliveries. If the request is genuinely bounded to one delivery, omit this additional section. Use the existing `DELIVERY_PLAN.md` Delivery Coverage Matrix rather than invent a separate roadmap artifact.
+
 ### Recommended delivery baseline
 
 Use status-aware wording. Before acceptance, describe this as a Candidate Delivery, Proposed Delivery, or Delivery Under Baseline Review; do not call it active until baseline acceptance/amendment has occurred.
@@ -158,7 +162,7 @@ Do not run `hirmos continue`. Reply exactly: Stop / do not continue
 Use `_hirmos/core/authority/INTERACTION_POSTURE.md`: simple by default, transparent by design, rigorous underneath, and progressively disclosed. Keep the checkpoint concise while including artifact paths for governed claims and increasing detail when risk, blocker state, validation failure, route-back, or user request requires it.
 
 
-- By default, show concise recommendations, phase coverage, why decisions matter, and clear options. Link technical details instead of expanding them by default.
+- By default, show concise recommendations, phase coverage, why decisions matter, and clear options. Link supplementary technical details instead of expanding them by default. Apply the mandatory template conformance rule in `GOVERNED_CHECKPOINTS.md`; never omit required sections or per-item fields to save tokens.
 - Include artifact paths, technical-review items, phase coverage assignments, and challenge/change paths when they are needed for responsible review.
 - Surface `session_focus`, capability route, item classifications, artifact concordance notes, and validation status when requested or when risk, blocker state, validation failure, or inspection need requires it.
 

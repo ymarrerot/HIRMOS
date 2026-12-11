@@ -1,87 +1,31 @@
-# Managed Block Update Rules
+# Integration File Ownership and Managed Block Rules
 
-## Purpose
+These rules govern terminal `hirmos init` and `hirmos update` integration projections, not Core engineering execution. The installed registry and templates are the source for canonical previous and intended generated content. No ownership manifest is required.
 
-Define the file-update behavior for `hirmos init` when it generates agent/tool integration files.
+## Managed guidance
 
-These rules are intentionally simple so v1 can be implemented safely before any direct agent invocation or tool-native command-pack generation exists.
-
-## Markers
-
-HIRMOS-managed integration content is delimited by:
+Reserved markers delimit HIRMOS-owned guidance:
 
 ```md
 <!-- HIRMOS:START -->
-```
-
-and:
-
-```md
+...
 <!-- HIRMOS:END -->
 ```
 
-## Update algorithm
+- Create missing guidance from the canonical template. If a valid UTF-8 file has no block, append the block with necessary separation without changing existing bytes.
+- Replace only the marker-delimited region of a valid single block; preserve every exterior byte, including BOM, whitespace, line endings and an unterminated consumer suffix. Refuse malformed or multiple blocks, invalid encoding, or an incompatible marker transition.
+- Retire a known obsolete guidance file only if its entire content equals the previous generated file. Otherwise remove only the reserved block; retain exterior bytes or an unmarked user file.
 
-For each selected integration id:
+## Whole-file commands and skills
 
-1. Load `_hirmos/integrations/agent-tools/registry.json`.
-2. Confirm the integration id exists in `integrations`.
-3. Resolve the target path relative to the project root.
-4. Load the target template from `_hirmos/integrations/agent-tools/templates/`.
-5. Ensure the rendered template contains exactly one HIRMOS managed block.
-6. If the target file does not exist:
-   - create parent directories;
-   - write the rendered template.
-7. If the target file exists and contains exactly one HIRMOS managed block:
-   - replace only the existing HIRMOS managed block;
-   - preserve all content before and after the block.
-8. If the target file exists and contains no HIRMOS managed block:
-   - append two newlines if needed;
-   - append the rendered HIRMOS managed block;
-   - preserve all existing file content.
-9. If the target file exists and contains malformed or multiple HIRMOS managed blocks:
-   - fail clearly;
-   - do not rewrite the file automatically.
+Create missing projections and leave exact intended matches unchanged. Replace different existing content only when it exactly matches the previous registered projection. Remove an obsolete whole-file projection only with that same ownership evidence. Preserve and refuse customized or uncertain targets. The generated path name and registration alone do not establish ownership.
 
-## Shared-target behavior
+## Shared targets and preflight
 
-If multiple selected integrations resolve to the same target path, update the target file once.
+Intentional shared targets with identical content/kind are planned once; for example `agents,codex,opencode` share `AGENTS.md`. Preflight all affected current, selected and retired targets, including config, before live writes. Refuse linked or multiply linked targets, linked ancestors, nonregular file targets, conflicting ancestors, outside/reserved paths and incompatible target aliases. This protects ordinary ownership and path integrity, not hostile packages or concurrent filesystem mutation.
 
-Example:
+## Configuration and failures
 
-```text
-agents,codex,opencode -> AGENTS.md
-```
+Record selected integrations only after successful projection. Retain unknown registered IDs and report unavailable projections. Updates preserve the current installed selection and entire collaboration property, including its absence; fresh installation uses explicit integration selection without importing a source package's policy or registration. Unrelated existing project configuration is preserved according to its ownership rules.
 
-The generated HIRMOS block remains the same. `_hirmos/hirmos.config.json` still records each selected integration id.
-
-## Project config update
-
-After successful integration file updates, merge the selected integrations into:
-
-```json
-{
-  "integrations": {
-    "installed": []
-  }
-}
-```
-
-Rules:
-
-- preserve already-installed integration ids;
-- append newly selected integration ids in normalized registry order;
-- do not remove previously installed ids unless a future explicit remove command exists;
-- do not reset unrelated `_hirmos/hirmos.config.json` fields;
-- fail clearly if `_hirmos/hirmos.config.json` is invalid JSON.
-
-## Non-goals
-
-The managed-block updater must not:
-
-- run agents;
-- execute HIRMOS workflow commands;
-- create or modify extension manifests;
-- infer unsupported integration ids;
-- overwrite user-owned content outside HIRMOS managed blocks;
-- install tool-native command packs in v1.
+Refuse the whole operation on unresolved collisions. Ordinary application failure restores affected contents and file modes and removes only invocation-created files and empty directories; a newly installed framework is removed on ordinary init failure. Report rollback failures and retain recovery material. This is not crash-atomic recovery. Do not run agents, execute workflow commands, or infer authorization from installation.

@@ -2,195 +2,175 @@
 """Focused fixtures for PROD-L8.33A continue command integration gate; expected at least 3 L8.33A focused cases."""
 from __future__ import annotations
 
-import json
-import shutil
-import subprocess
-import sys
-import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-HIRMOS = HERE.parent
+from _fixture_support import (
+    assert_rejected,
+    clean_session_fixture,
+    replace_text,
+    run_cases,
+    run_validator,
+    write_active_state,
+)
+from test_validator_regressions import _full_fixture_iu, _l834_fixture_testing_posture
+
+SESSION_ID = '2026-07-07-001'
+TIMESTAMP = '2026-07-07T00:00:00Z'
+REGISTER = """# Session Ledger
+
+## Continuation Pass Register
+| Pass | Command | Pass type | Scope effect | Scope impact | Artifacts updated | Evidence pointer | Result | Next command |
+|---:|---|---|---|---|---|---|---|---|
+| 1 | hirmos continue | ACCEPTANCE_ONLY | BASELINE_ACCEPTED | BASELINE_ACCEPTED | SESSION_SCOPE.md SESSION_LEDGER.md | User baseline acceptance | PASS | hirmos continue |
+"""
+MATERIAL_EDIT = """
+## Material Edit Start Record
+Timestamp: 2026-07-07T00:03:00Z
+- Material project/source edits: YES
+- Material project-file edits: YES
+- Files/areas about to be edited: app/fixture.ts
+- Active gate validator result: PASS
+"""
+AUTHORIZATION = ('| IU_EXECUTION_AUTHORIZED | before material project/source edits | PASS | user accepted IU plan + sealed IU files | '
+                 'Continue Pass 3 | implementation execution may start |\n')
+AUTHORIZATION_PASS = (
+    '| 3 | hirmos continue | IU_EXECUTION_AUTHORIZATION | NO_SCOPE_CHANGE | NO_SCOPE_CHANGE | '
+    'SESSION_LEDGER.md | User authorization to begin IU execution | PASS | hirmos continue |\n'
+)
+IU_GATE_REJECTION = 'PROD-L8.33A material edit before accepted IU plan and IU_EXECUTION_AUTHORIZED in session'
 
 
-def make_bootstrap_report() -> str:
-    rows = []
-    for i in range(1, 17):
-        rows.append(
-            f"Q{i}. fixture question — Answer: fixture answer {i}; Source: _hirmos/core/bootstrap.md; Answer basis: ANSWERED_FROM_CORE_PROTOCOLS"
-        )
-    return "\n".join([
-        "# Bootstrap Report",
-        "",
-        "Status: PASSED",
-        "Purpose: fixture bootstrap report for focused validator tests.",
-        "",
-        "## Runtime Bootstrap Summary",
-        "| Field | Value / pointer |",
-        "|---|---|",
-        "| Status | PASSED |",
-        "",
-        "## Bootstrap Discipline Answers",
-        "| Question | Answer | Source | Answer basis |",
-        "|---|---|---|---|",
-        *rows,
-        "",
-        "## Allowed Next Action",
-        "hirmos continue",
-        "",
-    ])
-
-
-def make_copy() -> Path:
-    tmp = Path(tempfile.mkdtemp(prefix='hirmos-l833a-'))
-    dst = tmp / '_hirmos'
-    shutil.copytree(HIRMOS, dst, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store'))
-    for rel in ['session', 'system/history']:
-        path = dst / rel
-        if path.exists():
-            shutil.rmtree(path)
-    (dst / 'session').mkdir(parents=True, exist_ok=True)
-    (dst / 'session' / '.gitkeep').write_text('')
-    (dst / 'session' / 'implementation-units').mkdir(parents=True, exist_ok=True)
-    (dst / 'session' / 'implementation-units' / '.gitkeep').write_text('')
-    (dst / 'session' / 'bootstrap').mkdir(parents=True, exist_ok=True)
-    (dst / 'session' / 'bootstrap' / '.gitkeep').write_text('')
-    (dst / 'session' / 'bootstrap' / 'BOOTSTRAP_REPORT.md').write_text(make_bootstrap_report())
-    (dst / 'system' / 'history' / 'sessions').mkdir(parents=True, exist_ok=True)
-    (dst / 'system' / 'history' / 'sessions' / '.gitkeep').write_text('')
-    (dst / 'session' / 'unresolved-items.md').write_text((dst / 'core/templates/session/unresolved-items.md').read_text())
-    write_state(dst, continuation_pass=1)
-    return dst
-
-
-def write_state(root: Path, *, continuation_pass: int) -> None:
-    state = json.loads((root / 'core/templates/session/SESSION_STATE.json').read_text())
-    state.update({
-        'status': 'active',
-        'session_id': '2026-07-07-001',
-        'session_focus': 'single_session',
-        'lifecycle_stage': 'implementation',
-        'active_authority': '_hirmos/session/SESSION_SCOPE.md',
-        'continuation_pass': continuation_pass,
-        'pending_correction': False,
-        'allowed_next_commands': ['hirmos continue', 'hirmos status'],
-        'recommended_next_command': 'hirmos continue',
-        'updated_at': '2026-07-07T00:00:00Z',
-    })
-    (root / 'session' / 'SESSION_STATE.json').write_text(json.dumps(state, indent=2) + '\n')
-
-
-def write_scope(root: Path, *, iu_required: bool, no_iu_rationale: str = '') -> None:
-    required = 'REQUIRED' if iu_required else 'NOT_REQUIRED'
-    rationale = no_iu_rationale if no_iu_rationale else ('NOT_APPLICABLE' if iu_required else 'PENDING')
-    (root / 'session' / 'SESSION_SCOPE.md').write_text(f"""# Session Scope
-
-Status: active-session Main Artifact.
-Purpose: fixture scope for L8.33A.
+def write_scope(root: Path, *, decision: str, plan_status: str, no_iu_rationale: str, iu_plan: str = '') -> None:
+    edit_authority = 'REQUIRES_IU_EXECUTION_AUTHORIZATION' if decision == 'REQUIRED' else 'AUTHORIZED_WITHOUT_IU'
+    (root / 'session/SESSION_SCOPE.md').write_text(f"""# Session Scope
 
 ## 1. Session Identity
 
-- Session ID: 2026-07-07-001
+- Session ID: {SESSION_ID}
 - Scope status: ACCEPTED
 - Baseline acceptance authority recorded: YES
-- Material project/source edit authorization: {'REQUIRES_IU_EXECUTION_AUTHORIZATION' if iu_required else 'AUTHORIZED_WITHOUT_IU'}
+- Material project/source edit authorization: {edit_authority}
 
 ## PROD-L8.33A Continue Implementation Gate
 
-- `hirmos continue` implementation authority: classify and gate before coding.
-- IU required/requested decision: {required}
-- IU plan status: {'PENDING' if iu_required else 'NOT_APPLICABLE'}
-- No-IU rationale, if applicable: {rationale}
-- Material project/source edit authority: BLOCKED until accepted baseline authority exists and, when IU mode applies, `IU_EXECUTION_AUTHORIZED` is recorded after IU plan review.
-""")
+- IU required/requested decision: {decision}
+- IU plan status: {plan_status}
+- No-IU rationale, if applicable: {no_iu_rationale}
+{iu_plan}
+""" + _l834_fixture_testing_posture())
 
 
-def write_ledger(root: Path, *, iu_requested: bool, iu_plan_accepted: bool, iu_authorized: bool, material_edit: bool) -> None:
-    ledger = (root / 'core/templates/session/SESSION_LEDGER.md').read_text()
-    marker = '|---:|---|---|---|---|---|---|---|---|\n'
-    row = '| 1 | hirmos continue | {} | BASELINE_ACCEPTED | BASELINE_ACCEPTED | SESSION_SCOPE.md SESSION_LEDGER.md | fixture | PASS | hirmos continue |\n'.format('IU_EXECUTION_AUTHORIZATION' if iu_authorized else 'ACCEPTANCE_ONLY')
-    ledger = ledger.replace(marker, marker + row, 1)
-    ledger += '\nBASELINE_ACCEPTED_OR_AMENDED: PASS\n'
-    if iu_requested:
-        ledger += '\nIU Planning requested by user. IU Plan — Review or Change required before material edits.\n'
-    if iu_plan_accepted:
-        ledger += '\nIU_PLAN_ACCEPTED: PASS\n'
-    if iu_authorized:
-        ledger += '\nIU_EXECUTION_AUTHORIZED: PASS\n'
-    if material_edit:
-        ledger += '\n## Material Edit Start Record\n\n- Material project/source edits: YES\n- Material project-file edits: YES\n- Files/areas about to be edited: fixture source files\n- Active gate validator result: PASS\n'
-    (root / 'session' / 'SESSION_LEDGER.md').write_text(ledger)
+def write_authorized_iu_entry(root: Path) -> None:
+    _write_accepted_iu_entry(root, authorized=True)
 
 
-def run_validator(root: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, str(root / 'tools/validate.py')], cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+def write_unauthorized_iu_edit(root: Path) -> None:
+    _write_accepted_iu_entry(root, authorized=False)
+
+
+def _write_accepted_iu_entry(root: Path, *, authorized: bool) -> None:
+    write_active_state(
+        root, SESSION_ID, timestamp=TIMESTAMP,
+        stage='implementation' if authorized else 'implementation_readiness',
+        continuation_pass=3 if authorized else 2,
+    )
+    decision = 'IMPLEMENTATION_AUTHORIZED' if authorized else 'BLOCKED'
+    authorization_pass = AUTHORIZATION_PASS if authorized else ''
+    authorization = AUTHORIZATION if authorized else ''
+    write_scope(
+        root, decision='REQUIRED', plan_status='ACCEPTED', no_iu_rationale='NOT_APPLICABLE',
+        iu_plan='- Implementation units required: YES\n- Planned IU count: 1\n- SR-01: Simulate the bounded edit in app/fixture.ts.',
+    )
+    (root / 'session/implementation-units/IU-01.md').write_text(
+        _full_fixture_iu(label='L8.33A', unit_result='PENDING — execution and review have not run.')
+    )
+    (root / 'session/SESSION_LEDGER.md').write_text(REGISTER + f"""| 2 | hirmos continue | ACCEPTANCE_ONLY | NO_SCOPE_CHANGE | NO_SCOPE_CHANGE | SESSION_SCOPE.md SESSION_LEDGER.md | User IU plan acceptance, IU-01.md | PASS | hirmos continue |
+{authorization_pass}
+IU Planning requested by user.
+
+## PROD-L8.24 Pre-Execution Ledger Enforcement
+### Pre-Material-Edit Ledger Row
+Timestamp: 2026-07-07T00:02:00Z
+Active session id: 2026-07-07-001
+Source phase/session authority: SESSION_SCOPE.md SR-01
+IU files verified: implementation-units/IU-01.md
+IU Set Authority Checkpoint present: YES
+Authorization decision: {decision}
+Active gate validator result: PASS
+Material implementation started: NO
+First material-edit command/event: NOT_STARTED
+Retrospective checkpoint or IU expansion: NO
+Retrospective sealed-contract mutation: NO
+Evidence path(s): SESSION_LEDGER.md
+
+## PROD-L8.21 IU Set Authority Checkpoint
+Authorization decision: {decision}
+IU files created before material edits: YES
+Non-placeholder IU review: PASS
+
+### IU Set Coverage Map
+| Source scope item | Source artifact | IU file(s) | Coverage status |
+|---|---|---|---|
+| SR-01 | SESSION_SCOPE.md | IU-01.md | COVERED |
+
+## IU Planning / IU Execution Boundary Record
+| Gate | Required before | Status | Authority source | Evidence pointer | Next allowed transition |
+|---|---|---|---|---|---|
+| IU_PLANNING_COMPLETE | before IU plan review checkpoint | PASS | implementation-units/IU-01.md | validation PASS | pause for IU Plan Review |
+{authorization}
+IU_PLAN_ACCEPTED: PASS
+""" + MATERIAL_EDIT)
+    from _fixture_support import write_empty_unresolved_review_fixture
+    write_empty_unresolved_review_fixture(root)
 
 
 def test_continue_with_requested_ius_and_same_pass_material_edit_fails() -> None:
-    root = make_copy()
-    try:
-        write_scope(root, iu_required=True)
-        write_ledger(root, iu_requested=True, iu_plan_accepted=False, iu_authorized=False, material_edit=True)
-        result = run_validator(root)
-        assert result.returncode != 0, result.stdout
-        assert 'PROD-L8.33A material edit before accepted IU plan and IU_EXECUTION_AUTHORIZED' in result.stdout
-    finally:
-        shutil.rmtree(root.parent, ignore_errors=True)
+    with clean_session_fixture('hirmos-l833a-') as root:
+        write_active_state(root, SESSION_ID, timestamp=TIMESTAMP, stage='implementation', continuation_pass=1)
+        write_scope(root, decision='REQUIRED', plan_status='PENDING', no_iu_rationale='NOT_APPLICABLE')
+        (root / 'session/SESSION_LEDGER.md').write_text(
+            REGISTER + '\nIU Planning requested by user. IU Plan — Review or Change required before material edits.\n'
+            + MATERIAL_EDIT
+        )
+        assert_rejected(run_validator(root), IU_GATE_REJECTION)
 
 
 def test_continue_without_ius_requires_recorded_no_iu_rationale_before_material_edit() -> None:
-    root = make_copy()
-    try:
-        write_scope(root, iu_required=False, no_iu_rationale='PENDING')
-        write_ledger(root, iu_requested=False, iu_plan_accepted=False, iu_authorized=False, material_edit=True)
-        result = run_validator(root)
-        assert result.returncode != 0, result.stdout
-        assert 'PROD-L8.33A material edit without recorded no-IU rationale' in result.stdout
-    finally:
-        shutil.rmtree(root.parent, ignore_errors=True)
+    with clean_session_fixture('hirmos-l833a-') as root:
+        write_active_state(root, SESSION_ID, timestamp=TIMESTAMP, stage='implementation', continuation_pass=1)
+        write_scope(root, decision='NOT_REQUIRED', plan_status='NOT_APPLICABLE', no_iu_rationale='PENDING')
+        (root / 'session/SESSION_LEDGER.md').write_text(REGISTER + MATERIAL_EDIT)
+        assert_rejected(
+            run_validator(root),
+            'PROD-L8.33A material edit without recorded no-IU rationale in session',
+        )
 
 
 def test_continue_with_ius_accepted_and_authorized_passes() -> None:
-    root = make_copy()
-    try:
-        write_scope(root, iu_required=True)
-        write_ledger(root, iu_requested=True, iu_plan_accepted=True, iu_authorized=True, material_edit=True)
+    with clean_session_fixture('hirmos-l833a-') as root:
+        write_authorized_iu_entry(root)
         result = run_validator(root)
         assert result.returncode == 0, result.stdout
-    finally:
-        shutil.rmtree(root.parent, ignore_errors=True)
+
+
+def test_continue_with_accepted_iu_plan_but_missing_execution_authorization_fails() -> None:
+    with clean_session_fixture('hirmos-l833a-') as root:
+        write_unauthorized_iu_edit(root)
+        assert_rejected(run_validator(root), IU_GATE_REJECTION)
 
 
 def test_integration_missing_status_capsule_fails() -> None:
-    root = make_copy()
-    try:
-        p = root / 'integrations/agent-tools/templates/cursor.mdc'
-        p.write_text(p.read_text().replace('## hirmos status command gate', '## hirmos current-state report'))
-        # Keep session clean so failure comes from static integration gate.
-        write_scope(root, iu_required=True)
-        write_ledger(root, iu_requested=True, iu_plan_accepted=True, iu_authorized=True, material_edit=False)
-        result = run_validator(root)
-        assert result.returncode != 0, result.stdout
-        assert 'PROD-L8.33A integration cursor template missing command capsule phrase' in result.stdout
-    finally:
-        shutil.rmtree(root.parent, ignore_errors=True)
+    with clean_session_fixture('hirmos-l833a-') as root:
+        replace_text(
+            root / 'integrations/agent-tools/templates/cursor.mdc',
+            '## hirmos status command gate',
+            '## hirmos current-state report',
+        )
+        assert_rejected(
+            run_validator(root),
+            'PROD-L8.33A integration cursor template missing command capsule phrase: ## hirmos status command gate',
+        )
 
 
 if __name__ == '__main__':
-    tests = [
-        test_continue_with_requested_ius_and_same_pass_material_edit_fails,
-        test_continue_without_ius_requires_recorded_no_iu_rationale_before_material_edit,
-        test_continue_with_ius_accepted_and_authorized_passes,
-        test_integration_missing_status_capsule_fails,
-    ]
-    failures = 0
-    for test in tests:
-        try:
-            test()
-            print(f'PASS: {test.__name__}')
-        except Exception as exc:
-            failures += 1
-            print(f'FAIL: {test.__name__}: {exc}')
-    if failures:
-        sys.exit(1)
-    print(f'PASS: PROD-L8.33A focused fixtures ({len(tests)}/{len(tests)})')
+    raise SystemExit(run_cases(globals(), 'PROD-L8.33A focused fixtures'))

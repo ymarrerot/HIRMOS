@@ -25,6 +25,7 @@ Review one completed implementation unit against its sealed `IU-xx.md` contract 
 
 - an implementation unit execution record is complete or blocked
 - unit completion is being considered
+- a frozen isolated IU candidate has returned and independent review is required before integration
 
 ## Required inputs
 
@@ -41,6 +42,10 @@ Review one completed implementation unit against its sealed `IU-xx.md` contract 
 
 This capability inherits shared extension rules from `_hirmos/extensions/implementation-agent/entrypoints/default.md`; confirm the parent extension entrypoint has been read before executing this capability.
 
+
+### Pre-integration independent review of an isolated candidate
+
+At the declared `unit_candidate_ready` milestone, apply `_hirmos/core/protocol/CAPABILITY_COLLABORATION.md` before integration. This is an independent candidate assessment, not the final local Unit Review or an assertion that live execution has completed. Read the sealed contract and current accepted scope, include dependent IU contracts and authorized repository context, and bind findings to the exact candidate and criteria. Record the pending obligation, disposition and evidence in the existing ledger and, when appropriate, the append-only IU records. Do not mark the unit complete until the Runner integrates an eligible reviewed candidate, performs direct current validation and completes the normal local review. No automatic dispatch if policy is off; an already-attached required independent review remains unresolved until satisfied or explicitly reconciled through applicable governance authority. A missing eligible independent reviewer is a hold, not local review in disguise.
 
 Unit review is local, specific, and evidence-based. A unit is not complete until local review is appended in the same `IU-xx.md` artifact. Unit review must not modify sealed contract sections; if review discovers invalid or incomplete contract authority, it must record route-back instead of repairing the contract.
 
@@ -104,6 +109,6 @@ During review, compare the final implementation against the sealed contract as i
 
 ## PROD-L8.28 Active Close Unit Review Gate
 
-Before a unit may contribute to phase/session close, review must append a concrete Unit Review result inside the IU. A generated IU with `Review status: PENDING`, missing Unit Result, missing Request-to-Result Review, or missing validation/evidence comparison cannot support implementation-complete, phase-accepted, or delivery-close claims.
+Before a unit may contribute to phase/session close, reopen the IU template and append the concrete `Unit Review` using its existing required headings, including `Request-to-Result Review`, `Validation Review`, `Claim Reconciliation`, and `Unit Result`. Compare the actual contract, result and evidence independently; cite the executor's `Claim Evidence Produced` and actual checks instead of re-copying logs or relabeling executor claims as review. Preserve all applicable scope, testing, runtime, not-run and retry/route-back fields. A generated IU with `Review status: PENDING`, missing Unit Result, missing Request-to-Result Review, or missing validation/evidence comparison cannot support implementation-complete, phase-accepted, or delivery-close claims.
 
 If the sealed contract is thin, placeholder-only, missing required generated IU sections, or appears to have been expanded after implementation, review must record `ROUTE_BACK_REQUIRED` or a governance deviation. Do not repair sealed contract authority during review.

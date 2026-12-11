@@ -4,9 +4,19 @@ This file records version-level operational notes for the installed HIRMOS frame
 
 The framework version source of truth is `_hirmos/hirmos.config.json` under `framework.version`.
 
-## Current baseline — 1.2.5
+## Current baseline — 1.4.0 (CLI 1.4.0)
 
-HIRMOS 1.2.5 is the governed automated-testing/test-integrity and public-documentation-hygiene baseline. Terminal CLI 1.3.8 remains the current CLI because terminal CLI implementation did not change in this framework release.
+The candidate supports read-only baseline challenge at Start and Continue, including required-hold recovery. `follow_capability` selects delivery baselines for recommended review; `require` covers actual baseline milestones. Optional `iu_plan_challenge` is off by absence and never creates IUs. Project-owned collaboration configuration remains preserved. Native participation remains opt-in and depends on the selected coding tool and applicable consumer permissions.
+
+Framework 1.4.0 is the initial supported forward-upgrade baseline. Earlier installations may update through the ordinary idle, state-preserving path only if the incoming framework validates their preserved state and history. Incompatible earlier archive representations are not guaranteed a migration; retain the original project and its history, and use a separate clean installation for new work if needed. Do not rewrite old archives, fabricate evidence or reset a project to bypass validation. A failed staged validation refuses the update before framework replacement; post-swap failures follow the existing rollback route. Future supported upgrades must qualify preserved history without retroactively claiming evidence that was never recorded. Future releases must preserve the history of supported predecessors.
+
+CLI 1.4.0 preflights affected current and intended native projections, leaves exact matches alone, and refuses customization or path conflicts before project mutation. The entire consumer collaboration property and registered integration selection, including absence, are preserved during updates. Ordinary failure recovery restores affected files and permission bits; it is not crash-atomic. Preserve or relocate conflicting consumer content before retrying; no force override. Supported predecessor projection identity must be verified at future release boundaries.
+
+See [Selective engineering collaboration](docs/1-use-hirmos/getting-started/selective-collaboration.md) for policy and native role limitations. If a close or update is interrupted, preserve the project and trustworthy recovery material, inspect status in a fresh context, and stop if required evidence is uncertain. See [Close, Archive, and Accepted State](docs/2-methodology/close-archive-and-accepted-state.md). Do not interpret ordinary rollback or archive transaction repair as crash-atomic recovery.
+
+## HIRMOS 1.2.5 baseline
+
+HIRMOS 1.2.5 is the governed automated-testing/test-integrity and public-documentation-hygiene baseline. Terminal CLI 1.3.8 accompanied this framework baseline.
 
 For implementation-capable software work, HIRMOS now requires an explicit automated-testing posture. Material new or changed isolated deterministic logic should normally receive meaningful unit tests when practical; existing tests that still represent authoritative behavior must not be weakened merely to obtain PASS; and tests whose governing behavior legitimately changes or disappears should be updated or removed rather than retained as orphaned validation. Existing repository-native test conventions remain preferred, and HIRMOS does not impose a universal coverage percentage or a new default testing-report artifact family.
 
@@ -34,7 +44,7 @@ HIRMOS 1.2.4 introduced the safe installed-framework update and state-preserving
 
 ## CLI 1.3.8 state-preserving updater baseline
 
-CLI 1.3.8 or newer is required to use `hirmos update`. Older installed projects do not need an intermediate framework migration: update the npm CLI first, then run `hirmos update` from an idle project boundary.
+CLI 1.3.8 or newer is required to use `hirmos update`. For eligible older installations, update the npm CLI first, then run `hirmos update` from an idle project boundary. This is not a guarantee of migration for incompatible historical archives; the incoming validation and preservation rules still apply.
 
 The framework and CLI versions remain independent release identities. HIRMOS framework 1.2.4 is paired with CLI 1.3.8 because both framework/package behavior and terminal CLI behavior changed in this release.
 

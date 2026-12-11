@@ -2,7 +2,7 @@
 
 > Accepted-State Artifact Invariants:
 > - This file is part of durable accepted state.
-> - Preserve this invariant block during Update System State.
+> - Uphold these invariants during Update System State; project records need not reproduce this guidance verbatim.
 > - Do not replace this file with a chat summary or session-local artifact.
 > - Use canonical runtime posture values from `RUNTIME_INTEGRATION_AND_PRODUCTION_READINESS.md`.
 > - Use canonical evidence states from `EVIDENCE.md` claim reconciliation.
@@ -51,27 +51,6 @@ This is the canonical pointer surface for current accepted-state navigation. It 
 | Next recommended phase | none / `<phase-id>` | |
 | Next governed command | `hirmos start` / `hirmos status` / `hirmos continue` / `hirmos close` / none | |
 
-Canonical literal pointer labels for validator/status checks:
-
-```text
-Delivery roadmap: none / `_hirmos/system/delivery/DELIVERY_PLAN.md`
-Active delivery scope: none / `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md`
-Active phase: none / `_hirmos/system/delivery/<delivery-id>/phases/PHASE-xx.md`
-Active session scope: none / `_hirmos/session/SESSION_SCOPE.md`
-Next recommended delivery: none / `<delivery-id>`
-Next recommended delivery scope: none / `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md`
-Archive manifest concordance: unknown / PASS / PARTIAL / BLOCKED
-```
-
-Rejected pointer labels for validator/status checks:
-
-```text
-Active delivery: none | <delivery-id>
-Delivery roadmap: none | _hirmos/system/delivery/DELIVERY_PLAN.md
-Active delivery scope: none | _hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md
-Active phase: none | _hirmos/system/delivery/<delivery-id>/phases/PHASE-xx.md
-```
-
 Pointer update rules:
 
  Phase Lifecycle Pointer Rule:
@@ -100,7 +79,7 @@ This section is part of `CURRENT_SYSTEM_STATE.md` so accepted-state navigation, 
 | Artifact | Purpose | Required | Last updated by session |
 |---|---|---:|---|
 | `_hirmos/system/accepted-state/CURRENT_SYSTEM_STATE.md` | Accepted-state navigation authority, current governance pointers, pointer-only current-state navigation, latest accepted close pointer, Work History Ledger outcome index, Source Artifact Index, and compact posture labels | yes | |
-| `_hirmos/system/accepted-state/CARRY_FORWARD.md` | Active unresolved / future-session obligations only | yes | |
+| `_hirmos/system/accepted-state/CARRY_FORWARD.md` | Active unresolved / future-session obligations and resolved provenance | yes | |
 | `_hirmos/system/accepted-state/DECISION_LOG.md` | Conditional durable accepted/rejected/superseded decision support when explicit decision-log governance is active | conditional | |
 
 No default root accepted-state `REQUIREMENTS.md`, `DESIGN.md`, `SYSTEM_SCOPE.md`, `DECISIONS.md`, or `ACCEPTED_CHANGES.md` is created.
@@ -356,7 +335,7 @@ Pointer tables in this artifact are navigation caches over canonical source arti
 - `_hirmos/system/history/sessions/*/ARCHIVE_MANIFEST.md` for accepted close/history pointers;
 - `_hirmos/system/accepted-state/CARRY_FORWARD.md` for active carry-forward pointers.
 
-Do not hand-maintain pointer rows as independent truth. If a pointer row conflicts with an existing source artifact, mark pointer concordance `BLOCKED` and route to reconciliation. If a source artifact does not exist because its concern is not applicable, record `none` / `not created because not applicable`, not a placeholder path.
+Do not hand-maintain pointer rows as independent truth. If a pointer row conflicts with an existing source artifact, mark pointer concordance `BLOCKED` and route to reconciliation; stale pointer rows block continuation until reconciled. If a source artifact does not exist because its concern is not applicable, record `none` / `not created because not applicable`, not a placeholder path.
 
 
 Literal rule: source artifacts win over derived pointer caches.

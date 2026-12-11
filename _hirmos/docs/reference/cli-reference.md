@@ -61,10 +61,10 @@ A normal install adds a project-local `_hirmos/` folder and selected AI-tool int
 
 `hirmos init` prepares a project to use HIRMOS by:
 
-1. installing `_hirmos/` if the project does not already have it;
-2. validating that the framework payload is complete enough for initialization;
-3. generating or updating selected AI-tool integration files using managed HIRMOS blocks;
-4. recording selected integrations in `_hirmos/hirmos.config.json`.
+1. staging a missing `_hirmos/` payload and validating the required installation surfaces;
+2. checking all affected integration targets and configuration before modifying the project;
+3. creating or updating only eligible integration files and leaving exact matches unchanged;
+4. recording the selected integrations after successful projection. Ordinary write failures roll back affected files and a newly installed framework. Fresh installation does not import collaboration policy or integration registration from the source package.
 
 ## Update an existing HIRMOS project
 
@@ -76,7 +76,7 @@ cd /your/project/path
 hirmos update
 ```
 
-CLI **1.3.8 or newer** is required for the first-class `hirmos update` command. Projects already on an older HIRMOS framework can update directly after the CLI itself has been upgraded.
+CLI **1.3.8 or newer** is required for the first-class `hirmos update` command. Eligible older projects can update after the CLI itself has been upgraded, provided their preserved history and integration ownership pass the incoming checks. Incompatible historical projects are safely refused; retain their records.
 
 To target a specific framework release:
 
@@ -89,19 +89,29 @@ hirmos update --version X.Y.Z
 `hirmos update` performs a state-preserving framework update transaction:
 
 1. requires an existing valid `_hirmos/` installation and fails closed if a HIRMOS session is active;
-2. downloads or stages the requested framework release and validates it before touching the installed framework;
-3. replaces framework-owned surfaces such as `core/`, `docs/`, `extensions/`, `integrations/`, `stacks/`, `tools/`, and framework-owned root files;
-4. preserves `_hirmos/system/`, `_hirmos/session/`, and `_hirmos/inputs/` exactly;
-5. merges `_hirmos/hirmos.config.json` so new framework metadata/defaults are adopted while project-local stack settings, integration selection, and unknown project fields are preserved;
-6. reconciles integration projections by removing obsolete generated command/skill surfaces and obsolete managed blocks without deleting surrounding user content, then regenerates the integrations already recorded in project configuration from the upgraded framework payload;
+2. stages the requested release with preserved project state, validates it, and preflights all affected integration targets before live mutation;
+3. replaces framework-owned surfaces such as `core/`, `docs/`, bundled directories within `extensions/`, `integrations/`, `stacks/`, `tools/`, and framework-owned root files;
+4. preserves `_hirmos/system/`, `_hirmos/session/`, and `_hirmos/inputs/` exactly, as well as independently installed extensions under `_hirmos/extensions/`;
+5. merges `_hirmos/hirmos.config.json` so new framework metadata/defaults are adopted while project-local stack settings, integration selection, collaboration policy (including absence), and existing unknown project fields are preserved;
+6. reconciles recorded projections using known previous and intended generated content, removes only eligible obsolete projections, and regenerates the integrations already recorded in project configuration only where their eligible content changes;
 7. runs `_hirmos/tools/validate.py`; and
-8. rolls back the installed framework and generated integration files if a post-swap update step fails.
+8. rolls back the installed framework and generated integration files if an ordinary post-swap step fails, restoring affected file permission bits and removing only invocation-created empty integration directories. Successful validation notices are reported. If rollback itself fails, the CLI reports that failure and retains recovery material.
 
 If a session is active, close it under the currently installed framework first. Updating governance rules in the middle of a normal governed session is intentionally not the default path.
 
 After a successful update, open a **new AI-agent context** so the upgraded bootstrap and integration projections are loaded.
 
 `--integration` is intentionally an `init` option, not an `update` option. `hirmos update` reprojects the integrations already recorded in `_hirmos/hirmos.config.json`; use `hirmos init --integration ...` separately when you want to add integrations.
+
+## Ownership and conflict handling
+
+Keep custom instructions outside the reserved `HIRMOS:START` / `HIRMOS:END` block in guidance files, or in separate consumer-owned files. Whole-file generated commands and skills are replaceable or removable only when they match the known previously registered projection; an exact intended match needs no write. Registration alone is not ownership proof. Unknown recorded integration IDs are preserved and reported.
+
+An unresolved customized file, malformed managed block, linked target or ancestor, or conflicting path refuses the requested installation/update before changing the consumer project. Preserve or relocate the conflicting customization, or restore the known generated content, then retry. Do not use a backup as permission to overwrite consumer files. There is no force override.
+
+Do not change installation targets concurrently with the CLI or run installation/update during an executing assignment. The preflight and ordinary rollback are not an atomic filesystem transaction, a security sandbox, or a guarantee of recovery after abrupt process termination. Keep your own repository protection and backups. Permission metadata restoration is limited to file permission bits; inode, timestamps, ACLs and extended attributes are not guaranteed after replacement.
+
+For consumer workflow and optional collaboration setup, see `_hirmos/docs/1-use-hirmos/getting-started/selective-collaboration.md` in the installed framework. CLI integration selection generates instructions only; native delegation and permissions belong to the coding tool. A required assurance hold is not a CLI install problem.
 
 ## Select AI-tool integrations
 
@@ -236,6 +246,6 @@ _hirmos/core/templates/system/delivery/DELIVERY_SCOPE.md
 _hirmos/core/templates/system/delivery/phases/PHASE.md
 ```
 
-Existing-project updates preserve live `_hirmos/system/`, `_hirmos/session/`, and `_hirmos/inputs/` rather than replacing them with release scaffolds.
+Existing-project updates preserve live `_hirmos/system/`, `_hirmos/session/`, `_hirmos/inputs/`, and independently installed extensions under `_hirmos/extensions/` rather than replacing them with release scaffolds.
 
 The CLI package version is independent from the framework payload version. A framework-only documentation, template, or validator update does not require a CLI version bump unless terminal CLI behavior changes. CLI 1.3.8 is the first release that includes the state-preserving `hirmos update` command.

@@ -6,7 +6,7 @@ Purpose: compact chronological gate/event ledger for the current HIRMOS session.
 Authoritative references: machine state `_hirmos/session/SESSION_STATE.json`; bootstrap `bootstrap/BOOTSTRAP_REPORT.md`; scope `SESSION_SCOPE.md`; unresolved `unresolved-items.md`; evidence `EVIDENCE.md`; IU records `implementation-units/IU-*.md`; delivery artifacts; accepted-state `CURRENT_SYSTEM_STATE.md`; carry-forward `CARRY_FORWARD.md`; archive manifest.
 
 ## Current Continuation Snapshot
-Compact resume surface. Update before readiness, completion, blocked, status, or close claims.
+Compact resume surface. Update at the boundaries defined in `GOVERNED_CHECKPOINTS.md`. Read-only status uses the existing snapshot.
 | Field | Current value | Backing authority / evidence |
 |---|---|---|
 | Last updated / Session ID / lifecycle / focus / status | | `SESSION_STATE.json` |
@@ -16,47 +16,30 @@ Compact resume surface. Update before readiness, completion, blocked, status, or
 | What the next model must not do | | Fail-Closed Conditions |
 
 ## Command Resolution
+Record the command at entry. The current recommended next command is owned by `SESSION_STATE.json` and surfaced by the Current Continuation Snapshot; do not maintain another current value here.
 | Field | Value |
 |---|---|
 | Session ID / Active command / User request | |
 | Canonical interaction posture | One HIRMOS posture: simple by default, transparent by design, rigorous underneath, progressive in disclosure. |
 | Lifecycle before / after / continuation state | |
-| Recommended next governed command | |
-
-## Active / Pre-Close Machine Command State Concordance
-`SESSION_STATE.json` is the machine command-state authority. This section is an explanatory mirror only. If this section disagrees with `SESSION_STATE.json`, HIRMOS must fail closed.
-| Field | SESSION_STATE.json value | SESSION_LEDGER.md value | Concordance | Notes |
-|---|---|---|---|---|
-| status / lifecycle_stage / allowed_next_commands / recommended_next_command / continuation_pass / pending_correction | | | NOT_CHECKED | |
-Allowed concordance values: `MATCH`, `MISMATCH`, `NOT_CHECKED`. A `MISMATCH` blocks readiness, implementation-completion, and close claims.
 
 ## Append-Only Ledger Covenant
 Append-only for command history, continuation passes, route-backs, control-state changes, and boundary records. Preserve prior pass rows; do not collapse multiple continue passes into one summary. Every `hirmos continue` is a governed pass and must be classified before action. Corrections require a dated note and Control Mutation Ledger row. Forbidden edits: deleting prior continuation pass rows, silently rewriting terminal state, or collapsing multiple continue passes. Fail-closed rule: if HIRMOS cannot preserve prior ledger history while applying a correction or amendment, it must stop at `Blocked / Fail-Closed`.
 
 
-## Derived Command-State Record
-
-`SESSION_STATE.json.allowed_next_commands` and `SESSION_STATE.json.recommended_next_command` are derived cache fields, not independent writable authority. Recompute them from ledger gates, pending correction, lifecycle state, IU planning/execution authorization, and command packet legality before reporting next action. If derived command state conflicts with `SESSION_STATE.json`, fail closed and correct the cache before continuing.
-
-| Derived value | Source gates | Derived result | Concordance with SESSION_STATE.json | Action |
-|---|---|---|---|---|
-| allowed_next_commands | SESSION_LEDGER.md + runtime command packet | | MATCH / STALE / BLOCKED | |
-| recommended_next_command | SESSION_LEDGER.md + runtime command packet | | MATCH / STALE / BLOCKED | |
-
-
 ## Gate Marker Map
-Compact validator-readable index for preserved gate markers. The detailed operational rules remain in owning artifacts, command files, protocols, IU files, and evidence records; this map preserves marker visibility without expanding user-facing checkpoint output.
+Fixed reference for gate ownership. Read live gate status and evidence directly from the owning records.
 
-| Gate / marker ID | Gate name | Required source | Status / evidence pointer |
-|---|---|---|---|
-| PROD-L8.19 | Command Legality and Correction Ledger Concordance | `SESSION_STATE.json`, command packets, IU files | see marker section / validation output |
-| PROD-L8.21 | IU Set Authority Checkpoint | `implementation-units/IU-*.md`, `SESSION_SCOPE.md` | see marker section / validation output |
-| PROD-L8.23 | Generated-Run IU Enforcement Checkpoint | IU files + active generated-artifact validation | see marker section / validation output |
-| PROD-L8.24 | Pre-Execution Ledger Enforcement | pre-material-edit ledger row | see marker section / validation output |
-| PROD-L8.30A | Bootstrap / IU Action-Gate Control | `BOOTSTRAP_REPORT.md`, IU files, validation output | see marker section / validation output |
-| PROD-L8.31 | Generated-Run Mechanical Gate Record | generated-artifact validator | see marker table / validation output |
-| PROD-L8.32K | Runtime Boundary Validation Record | command authority + active gate validator | see boundary record / validation output |
-| PROD-L8.32L | Artifact Instantiation Boundary | source artifacts + derived pointer tooling | see boundary record / derived pointer output |
+| Gate / marker ID | Gate name | Required source |
+|---|---|---|
+| PROD-L8.19 | Command Legality and Correction Ledger Concordance | `SESSION_STATE.json`, command packets, IU files |
+| PROD-L8.24 | Pre-Execution Ledger Enforcement | pre-material-edit ledger row |
+| PROD-L8.21 | IU Set Authority Checkpoint | `implementation-units/IU-*.md`, `SESSION_SCOPE.md` |
+| PROD-L8.23 | Generated-Run IU Enforcement Checkpoint | IU files + active generated-artifact validation |
+| PROD-L8.30A | Bootstrap / IU Action-Gate Control | `BOOTSTRAP_REPORT.md`, IU files, validation output |
+| PROD-L8.31 | Generated-Run Mechanical Gate Record | generated-artifact validator |
+| PROD-L8.32K | Runtime Boundary Validation Record | command authority + active gate validator |
+| PROD-L8.32L | Artifact Instantiation Boundary | source artifacts + derived pointer tooling |
 
 Rule: adding or changing a protected gate marker requires updating this map and its validator/static check. The map is an index, not a substitute for live gate rows or evidence.
 
@@ -69,7 +52,7 @@ Use this section only after archive/close. Archived ledgers may preserve pre-clo
 |---|---|---|---|---|
 | PRE_CLOSE_SESSION_STATE.json preserved | YES / NO / N/A | `_hirmos/system/history/sessions/<session-id>/PRE_CLOSE_SESSION_STATE.json` | PASS / BLOCKED / N/A | |
 | Archived SESSION_STATE.json | archived / closed / superseded | `_hirmos/system/history/sessions/<session-id>/SESSION_STATE.json` | PASS / BLOCKED / N/A | |
-| Active/pre-close concordance labeled historical | YES / NO / N/A | this ledger | PASS / BLOCKED / N/A | |
+| Legacy machine-state summary labeled historical, if present | YES / NO / N/A | this ledger | PASS / BLOCKED / N/A | |
 
 ## Event Ledger
 | Seq | Event | Status | Authority source | Evidence / pointer | Next allowed transition |
@@ -122,11 +105,11 @@ Allowed answers: `YES`, `NO`, `NOT_APPLICABLE`, `NOT_CHECKED`. A `NO` answer blo
 
 
 ## PROD-L8.32K Runtime Boundary Validation Record
-This record proves the model used the compact runtime path and invoked validation before transition claims. It is pointer-only; validator output or command transcript detail belongs in evidence or command output.
+This record records the compact runtime path and actual validator result before transition claims; it is not proof that a command ran. It is pointer-only; validator output or command transcript detail belongs in evidence or command output. For an IU execution entry, identify the actual Continue pass in Boundary (for example `IU execution, Continue Pass N`), use the actual continue command file, record the observed verdict, authorization, edit chronology, allowed transition and evidence pointer. Do not add a separate colon-form `Active gate validator result: PASS` mirror. Completion and pre-close have their own distinct mechanical gate records.
 
 | Boundary | Command file used | Active gate validator result | IU_EXECUTION_AUTHORIZED present? | Material project-file edits before authorization | Transition claim allowed? | Evidence pointer |
 |---|---|---|---|---|---|---|
-| start / continue / IU planning / IU execution / completion / close | `_hirmos/core/commands/<command>.md` | PASS / FAIL / BLOCKED / NOT_RUN | YES / NO / NOT_APPLICABLE | BLOCKED / NO / YES_INVALID | YES / NO | |
+| start / continue / IU planning / IU execution, Continue Pass N / completion / close | `_hirmos/core/commands/<command>.md` | PASS / FAIL / BLOCKED / NOT_RUN | YES / NO / NOT_APPLICABLE | BLOCKED / NO / YES_INVALID | YES / NO | |
 
 Fail-closed rule: `NOT_RUN`, `FAIL`, `BLOCKED`, or `YES_INVALID` blocks implementation-complete, close-readiness, close, archive, and accepted-state transition claims. Material project/source edits before accepted baseline authority are validation failures, not warning-level issues. In IU mode, material project/source edits before `IU_EXECUTION_AUTHORIZED` are validation failures, not warning-level issues.
 
@@ -151,6 +134,7 @@ This boundary prevents session-baseline acceptance from being confused with impl
 | IU_EXECUTION_AUTHORIZED | before material project/source edits when IU mode applies | PENDING / PASS / BLOCKED / NOT_APPLICABLE | user accepted IU plan + sealed IU files | `hirmos continue "Accept IU plan and begin IU execution"` | implementation execution may start |
 
 Fail-closed rule: `IU_PLANNING_COMPLETE` is not implementation authorization. `IU_EXECUTION_AUTHORIZED` must exist before the first material edit when IU mode applies.
+Gate record rule: once IU files exist, keep exactly one `IU_EXECUTION_AUTHORIZED` row and one `IU_PLANNING_COMPLETE` row in this table and update each Status in place. The Status cell begins with one permitted value; a short note may follow after a dash or in parentheses, such as `PASS — authorized in Continue Pass 2`, and a `PASS` note must not hedge or name another status. `PASS` is valid only when the Continuation Pass Register has exactly one `IU_EXECUTION_AUTHORIZATION` pass with a recorded result, after the accepted baseline / IU-planning pass and before any implementation pass. Validation reads these rows and that pass, never nearby prose.
 ## Fail-Closed Conditions
 - `SESSION_STATE.json` and `SESSION_LEDGER.md` disagree on active status, lifecycle stage, continuation pass, or next governed command.
 - Required owner artifacts are missing, placeholder-only, stale, or not reviewed when readiness/completion/close is claimed.
@@ -167,11 +151,16 @@ Fail-closed rule: `IU_PLANNING_COMPLETE` is not implementation authorization. `I
 |---|---|---|---|---|---|
 
 ## Continuation Pass Register
+Allowed pass types: `ACCEPTANCE_ONLY`, `INITIAL_IMPLEMENTATION`, `IU_EXECUTION_AUTHORIZATION`, `CORRECTIVE_PASS`, `SCOPE_AMENDMENT`, `VALIDATION_ONLY`, `ROUTE_BACK`, `CLOSE_PREPARATION`, `BLOCKED`.
+Pass concordance rule: latest pass number in this register must match `SESSION_STATE.json.continuation_pass`; record exactly one row for each `hirmos continue`, in ascending sequence 1 through that count. missing intermediate pass rows fail close/readiness claims. A single optional Pass 0 records `hirmos start` (START or BASELINE_INTAKE), never acceptance. Use the actual command and named columns.
+Result rule: Result is the pass's outcome summary, as a sentence or a status. It is not the authorization record: IU execution authorization is the `IU_EXECUTION_AUTHORIZED` gate row together with the `IU_EXECUTION_AUTHORIZATION` pass, recorded as a `hirmos continue` user continuation with an evidence pointer. Do not leave Result empty on a decision pass. A Result of exactly `NEEDS_USER_DECISION`, `PENDING` or `DECLINED` on the decision pass, or on the baseline / IU-planning pass before it, contradicts a `PASS` gate. A pass that authorizes execution may end with `BLOCKED` at review. Preserve the decision and edit chronology.
+Scope-effect rule: if the pass changes accepted authority, acceptance criteria, IU objectives, exclusions, validation requirements, unresolved disposition, or close-satisfaction criteria, record `SESSION_SCOPE.md impact` as `AUTHORITY_DELTA_APPENDED` and update `SESSION_SCOPE.md` before continuing. If not, record `NO_SCOPE_CHANGE` and explain the owner artifact updated.
+
 | Pass | Command | Pass type | Scope effect | SESSION_SCOPE.md impact | Artifacts updated | Evidence pointer | Result | Next governed command |
 |---:|---|---|---|---|---|---|---|---|
-Allowed pass types: `ACCEPTANCE_ONLY`, `INITIAL_IMPLEMENTATION`, `IU_EXECUTION_AUTHORIZATION`, `CORRECTIVE_PASS`, `SCOPE_AMENDMENT`, `VALIDATION_ONLY`, `ROUTE_BACK`, `CLOSE_PREPARATION`, `BLOCKED`.
-Pass concordance rule: latest pass number in this register must match `SESSION_STATE.json.continuation_pass`; missing intermediate pass rows fail close/readiness claims.
-Scope-effect rule: if the pass changes accepted authority, acceptance criteria, IU objectives, exclusions, validation requirements, unresolved disposition, or close-satisfaction criteria, record `SESSION_SCOPE.md impact` as `AUTHORITY_DELTA_APPENDED` and update `SESSION_SCOPE.md` before continuing. If not, record `NO_SCOPE_CHANGE` and explain the owner artifact updated.
+<!-- Example only; replace with actual values, never count as a record:
+| 1 | hirmos continue | ACCEPTANCE_ONLY | <actual scope effect> | <actual impact> | <updated artifacts> | <actual evidence> | <actual outcome> | <next legal command> |
+-->
 
 ### Continue Pass <n> — <type>
 - User command / Reason / Scope effect / SESSION_SCOPE.md impact / IUs affected / unresolved pointer / files changed / evidence pointer / result / next governed command:
@@ -206,6 +195,7 @@ Records counts/status only; item details stay in `unresolved-items.md`. `SESSION
 | Bootstrap / implementation readiness / implementation completion / close readiness | NO | NOT_REVIEWED | | | | |
 
 ## Capability / Stage Activity Summary
+Use the same canonical producer name, pass/boundary and literal outcome as the applicable Producer Contributions row; point to that row for discovery details and completeness rationale. When the ledger moves from a delivery baseline to a bounded session, retain prior delivery activity as labeled history outside this current-session summary, with its original owning delivery-register pointers; reconcile those rows against that register, not invented local contributions. Pending activity is not a completed contribution. Record the direct stage review independently.
 | Capability / stage | Entrypoint | Activity summary | Produced artifacts | Unresolved-item producer outcome |
 |---|---|---|---|---|
 
@@ -222,10 +212,7 @@ Records counts/status only; item details stay in `unresolved-items.md`. `SESSION
 |---|---|---|---|
 
 ## Governed Continuation Summary
-| Boundary / output | Governed basis | User-facing output | Next command |
-|---|---|---|---|
-- Current Continuation Snapshot status:
-- Unresolved item status:
+Optional rendering only: derive from the Current Continuation Snapshot, the Continuation Boundary Log and machine state; read unresolved-items.md directly for current obligations. Do not maintain another status table or duplicate current snapshot/unresolved status fields.
 
 ## Project Context / Stack Summary
 | Project type | Active stack | Stack contexts active | Evidence pointer |
@@ -245,7 +232,7 @@ Every surfaced checkpoint, status, completion, blocked, or close output must pro
 
 ## Command Output Summary
 - User-facing summary:
-- Exactly one primary next command/action:
+- The single next governed command/action is rendered from machine state and the Current Continuation Snapshot, not another maintained field.
 - Next recommended delivery:
 - Next recommended delivery scope:
 - Next recommended phase:
@@ -303,6 +290,10 @@ Pointers only. Evidence details belong in `EVIDENCE.md`, implementation-unit rev
 | Seq | Evidence pointer | Evidence type | Result | Supports claim |
 |---:|---|---|---|---|
 
+## Close-Time Delivery / Phase Status Transaction
+
+Instantiate only for the applicable close boundary. In the existing transaction record, state `Phase Acceptance Transaction` with the selected phase and evidence pointer, `Resulting phase lifecycle status`, `Remaining adopted work`, and `Unresolved adopted work remaining` when phase governance applies. Use actual reconciled facts; a proposed result remains proposed until pre-close validation and publication. Reference the owning Phase Acceptance Evidence Gate and SESSION_SCOPE.md Phase Acceptance Review rather than duplicating their evidence. Preserve historical readiness records separately from the current close transaction.
+
 ## Close-Time Delivery Status Execution Log
 | Action | Target artifact | Result | Evidence pointer |
 |---|---|---|---|
@@ -358,17 +349,41 @@ In active IU mode, sealed contract sections of target `IU-xx.md` are execution a
 | Seq | user command/trigger | prior state | correction type | reason | files/artifacts changed | evidence pointer | result |
 |---:|---|---|---|---|---|---|---|
 
+## PROD-L8.24 Pre-Execution Ledger Enforcement
+
+Use this existing section to write actual prospective records, not a prose checklist. At IU planning, after the full sealed set is materialized and before its validation, instantiate the planning row here, the IU Set Authority Checkpoint below, and the reserved Material Edit Start Record after the checkpoint. Keep execution authorization BLOCKED (and `IU_EXECUTION_AUTHORIZED` pending) until the separate execution decision. For lightweight work, write the actual prospective row before first edit, omitting the IU set-only fields. Do not instantiate future execution records at baseline preparation or blocked phase entry. Replace placeholders with observed values; if a required fact is unknown, hold. Do not copy instructions or status alternatives as proof.
+
+### Pre-Material-Edit Ledger Row
+
+- Continue pass: <actual pass number>
+- Timestamp: <observed offset-aware ISO 8601 timestamp>
+- Session ID: <actual active session ID>
+- Source authority: <accepted SESSION_SCOPE.md and actual decision/pass; amendment ID if applicable>
+- IU files verified: <actual full sealed files; IU mode only>
+- IU Set Authority Checkpoint present: <YES when actual checkpoint exists; IU mode only>
+- Authorization decision: <BLOCKED during IU planning; IMPLEMENTATION_AUTHORIZED only at authorized IU entry; LIGHTWEIGHT_NO_IU for authorized lightweight execution>
+- Material implementation started: NO
+- First material-edit command/event: NOT_STARTED
+- Retrospective checkpoint or IU expansion: NO
+- Retrospective sealed-contract mutation: NO
+- Evidence: <actual prospective authority, candidate and validation pointers>
+
+Keep the pre-edit record before/with the IU set checkpoint and before the first material-edit event. Append the actual pass-specific prospective execution record after separate authorization, with the same fields and affected execution surface; preserve the planning record and its blocked decision. Recheck authority and actual pre-edit validator outcome before any edit/delegation. For lightweight first execution, bind one prospective record, one applicable PASS gate with actual evidence, and the start record to the same Continue pass, with strictly increasing timestamps. The first-edit record describes the actual event, never a plan or invented chronology.
+
 ## PROD-L8.21 IU Set Authority Checkpoint
 Before material edits, IU-mode sessions must record set-level execution authority: IU mode; implementation shape; source phase/session authority; IU files created before material edits; non-placeholder review; scope coverage; uncovered items; sequencing/dependencies; authorization decision `IMPLEMENTATION_AUTHORIZED` / `BLOCKED` / `LIGHTWEIGHT_NO_IU`; first material edit allowed; timing evidence. IU Set Coverage Map: source scope item → source artifact → IU file(s) → coverage status → notes.
+
+## Material Edit Start Record
+
+Status: NOT_STARTED
+
+At actual first authorized material edit, replace only the unused reserved status with the actual Continue pass, observed offset-aware `Timestamp`, `First material-edit command/event`, authorized files, prospective authority and validation evidence. Do not leave both NOT_STARTED and started records for that event. Preserve the actual start record thereafter; later execution entries are not a replacement for the first-edit chronology.
 
 ## PROD-L8.22 Session / Phase / Delivery Review Gate Ledger
 Append one concise Review boundary row per session, phase, or delivery review gate: boundary, source authority, evidence reviewed, actual codebase reviewed (`YES`/`NO`/`NOT_APPLICABLE`), scope/integration result, runtime/production posture, final result (`PASS`/`PARTIAL`/`BLOCKED`/`FAILED`), and what is not claimed.
 
 ## PROD-L8.23 Generated-Run IU Enforcement Checkpoint
 Generated IU-mode sessions must include a current `PROD-L8.21 IU Set Authority Checkpoint` before material edits with `Authorization decision: IMPLEMENTATION_AUTHORIZED` / `BLOCKED` / `LIGHTWEIGHT_NO_IU`, `IU files created before material edits: YES`, `Non-placeholder IU review: PASS`, `IU Set Coverage Map`, and timing evidence.
-
-## PROD-L8.24 Pre-Execution Ledger Enforcement
-Required active-ledger marker: **Pre-Material-Edit Ledger Row** with timestamp, session id, source authority, IU files verified, `IU Set Authority Checkpoint present: YES`, `Authorization decision: IMPLEMENTATION_AUTHORIZED`, `Material implementation started: NO`, `First material-edit command/event: NOT_STARTED`, `Retrospective checkpoint or IU expansion: NO`; `Retrospective sealed-contract mutation: NO`, and evidence paths. Add a **Material Edit Start Record** later than the pre-edit row.
 
 ## PROD-L8.25 Sealed IU Contract / Append-Only Record Boundary
 When IU mode is active, record before material edits: target IU files, contract sections sealed, append-only sections available, first material edit not started, and `LLM Write Permission:` lines present.
@@ -383,10 +398,10 @@ Record before archive: pre-archive validation gate run on active artifacts; acti
 Record before archive when IU mode is active: full generated IU sealed contract sections and `LLM Write Permission:` lines before execution; append-only Execution Record; append-only Unit Review; no applicable IU remains `Execution status: NOT_STARTED` or `Review status: PENDING` while implementation completion is claimed.
 
 ## PROD-L8.30A Bootstrap / IU Action-Gate Control
-Every session must write the full 16-answer bootstrap quiz in `bootstrap/BOOTSTRAP_REPORT.md`; prior bootstrap answers, chat memory, compressed summaries, and `see previous session` references are invalid substitutes. Record `Active generated-artifact validation result: PASS | FAIL | BLOCKED | NOT_RUN` before any `implementation_complete`, `Ready to close`, phase acceptance, or delivery acceptance claim. False clean-seal claim guard: if code preceded IU seal, do not claim clean pre-edit seal.
+Every session must write the full 16-answer bootstrap quiz in `bootstrap/BOOTSTRAP_REPORT.md`; prior bootstrap answers, chat memory, compressed summaries, and `see previous session` references are invalid substitutes. Record the `Active generated-artifact validation result` in the scoped mechanical gate table below before any `implementation_complete`, `Ready to close`, phase acceptance, or delivery acceptance claim. False clean-seal claim guard: if code preceded IU seal, do not claim clean pre-edit seal.
 
 ## PROD-L8.31 Generated-Run Mechanical Gate Record
-Complete before implementation-complete, ready-to-close, phase/delivery acceptance, archive, or final close output.
+For each completion or pre-close attempt, append this owning table with heading `Generated-Run Mechanical Gate Record — Pass N (implementation completion)` or `Generated-Run Mechanical Gate Record — Pass N (pre-close)` using the current continuation pass. The latest record supersedes earlier attempts; preserve their history. Fill both result values with `PENDING` before candidate validation and with the actual result afterward. Complete before implementation-complete, ready-to-close, phase/delivery acceptance, archive, or final close output.
 | Gate | Value |
 |---|---|
 | Full bootstrap answers freshly written from durable sources | YES / NO |
@@ -395,10 +410,10 @@ Complete before implementation-complete, ready-to-close, phase/delivery acceptan
 | Planned IU count matches actual full IU files | YES / NO / NOT_APPLICABLE |
 | Thin or placeholder IU files detected | YES / NO / NOT_APPLICABLE |
 | Pre-material-edit IU authority exists | YES / NO / NOT_APPLICABLE |
-| Active generated-artifact validation result | PASS / FAIL / BLOCKED / NOT_RUN |
+| Active generated-artifact validation result | PENDING |
 | Carry-forward approvals verified for every `APPROVED_CARRY_FORWARD` | YES / NO / NOT_APPLICABLE |
 | Current-state and delivery pointers refreshed | YES / NO / NOT_APPLICABLE |
-| Mechanical gate decision: PASS / FAIL / BLOCKED | |
+| Mechanical gate decision: PASS / FAIL / BLOCKED | PENDING |
 | If not PASS, lifecycle claim allowed | NO |
 | Failure summary / route-back | |
 Rule: no lifecycle completion, acceptance, archive, or clean close claim is allowed unless this record is PASS and supporting artifacts agree with it.
@@ -444,4 +459,4 @@ Absence is valid only when the row records `NOT_APPLICABLE` or when the active r
 
 ## PROD-L8.32Q Archive-State Semantics
 
-In an active session, machine command-state concordance records the current active command state. In an archived session, pre-close active state must be explicitly labeled pre-close and tied to `PRE_CLOSE_SESSION_STATE.json`; post-close archived state must be recorded separately. A current-looking active/implementation-complete row inside an archived ledger is invalid unless explicitly marked historical/pre-close.
+Read active command state from `SESSION_STATE.json` and the ledger’s live gate and continuation records. In an archived session, pre-close active state must be explicitly labeled pre-close and tied to `PRE_CLOSE_SESSION_STATE.json`; post-close archived state must be recorded separately. A current-looking active/implementation-complete row inside an archived ledger is invalid unless explicitly marked historical/pre-close.

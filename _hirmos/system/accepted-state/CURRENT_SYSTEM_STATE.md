@@ -1,12 +1,6 @@
 # Current System State
 
-> Accepted-State Artifact Invariants:
-> - This file is part of durable accepted state.
-> - Preserve this invariant block during Update System State.
-> - Do not replace this file with a chat summary or session-local artifact.
-> - Use canonical runtime posture values from `RUNTIME_INTEGRATION_AND_PRODUCTION_READINESS.md`.
-> - Use canonical evidence states from `EVIDENCE.md` claim reconciliation.
-> - Keep accepted-state decision classifications separate from evidence status.
+Guidance: `_hirmos/core/protocol/CURRENT_SYSTEM_STATE.md`; uphold its accepted-state invariants and close-time concordance.
 
 Status: durable accepted-state navigation authority.
 Purpose: pointer-first accepted current truth, active governance pointers, latest-close metadata, compact accepted-state summaries, and source-artifact traceability for HIRMOS-governed work.
@@ -19,9 +13,9 @@ Purpose: pointer-first accepted current truth, active governance pointers, lates
 |---|---|
 | System / project | |
 | State version | 0 |
-| Last updated by session | |
-| Last accepted close archive | |
-| Last update date | |
+| Last updated by session | none |
+| Last accepted close archive | none |
+| Last update date | none |
 | Current-state evidence basis | source artifacts listed in Work History Ledger / Source Artifact Index |
 | Project-type evidence, if relevant | current-state evidence metadata only; not primary routing authority |
 | Active stack / stack contexts | |
@@ -33,63 +27,25 @@ This is the canonical pointer surface for current accepted-state navigation. It 
 
 | Field | Value | Source / evidence |
 |---|---|---|
-| Delivery governance active | YES / NO / UNCERTAIN / NOT_APPLICABLE | |
-| Active delivery ID | none / `<delivery-id>` | |
-| Delivery roadmap | none / `_hirmos/system/delivery/DELIVERY_PLAN.md` | |
-| Active delivery scope | none / `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md` | |
-| Active phase | none / `_hirmos/system/delivery/<delivery-id>/phases/PHASE-xx.md` | |
-| Active phase lifecycle status | NOT_STARTED / READY_FOR_ADOPTION / ACTIVE / BLOCKED / PARTIAL / READY_FOR_ACCEPTANCE / ACCEPTED / DEFERRED / SUPERSEDED / CANCELLED / NOT_APPLICABLE | |
-| Active phase type | GREENFIELD / BROWNFIELD / MIXED / UNKNOWN / NOT_APPLICABLE | evidence metadata only |
-| Active session scope | none / `_hirmos/session/SESSION_SCOPE.md` | |
-| Delivery unresolved register | none / `_hirmos/system/delivery/<delivery-id>/unresolved-items.md` | |
-| Session unresolved register | none / `_hirmos/session/unresolved-items.md` | |
-| Last accepted delivery | none / `<delivery-id>` | |
-| Last accepted phase | none / `<phase-id>` | |
-| Last accepted session/archive | none / `<archive path>` | |
-| Next recommended delivery | none / `<delivery-id>` | |
-| Next recommended delivery scope | none / `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md` | |
-| Next recommended phase | none / `<phase-id>` | |
-| Next governed command | `hirmos start` / `hirmos status` / `hirmos continue` / `hirmos close` / none | |
+| Delivery governance active | NO | |
+| Active delivery ID | none | |
+| Delivery roadmap | none | |
+| Active delivery scope | none | |
+| Active phase | none | |
+| Active phase lifecycle status | NOT_APPLICABLE | |
+| Active phase type | NOT_APPLICABLE | evidence metadata only |
+| Active session scope | none | |
+| Delivery unresolved register | none | |
+| Session unresolved register | none | |
+| Last accepted delivery | none | |
+| Last accepted phase | none | |
+| Last accepted session/archive | none | |
+| Next recommended delivery | none | |
+| Next recommended delivery scope | none | |
+| Next recommended phase | none | |
+| Next governed command | `hirmos start` | |
 
-Canonical literal pointer labels for validator/status checks:
-
-```text
-Delivery roadmap: none / `_hirmos/system/delivery/DELIVERY_PLAN.md`
-Active delivery scope: none / `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md`
-Active phase: none / `_hirmos/system/delivery/<delivery-id>/phases/PHASE-xx.md`
-Active session scope: none / `_hirmos/session/SESSION_SCOPE.md`
-Next recommended delivery: none / `<delivery-id>`
-Next recommended delivery scope: none / `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md`
-Archive manifest concordance: unknown / PASS / PARTIAL / BLOCKED
-```
-
-Rejected pointer labels for validator/status checks:
-
-```text
-Active delivery: none | <delivery-id>
-Delivery roadmap: none | _hirmos/system/delivery/DELIVERY_PLAN.md
-Active delivery scope: none | _hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md
-Active phase: none | _hirmos/system/delivery/<delivery-id>/phases/PHASE-xx.md
-```
-
-Pointer update rules:
-
- Phase Lifecycle Pointer Rule:
-
-- Active phase lifecycle status must use the canonical phase lifecycle vocabulary.
-- Active phase type must be GREENFIELD, BROWNFIELD, MIXED, UNKNOWN, or NOT_APPLICABLE.
-- UNKNOWN phase type must not support implementation readiness.
-- Current System State pointers must agree with the durable Delivery Plan row and adopted PHASE-xx.md file.
-- If the selected delivery shape requires durable delivery artifacts, this section must point to the durable Delivery Plan and active Phase before the next implementation-capable session claims readiness.
-- If a delivery or phase is accepted, superseded, blocked, deferred, cancelled, or replaced at close, update last/active/next pointers or explicitly record unchanged verification.
-- If delivery governance is not active, record `NO` or `NOT_APPLICABLE`; do not leave stale delivery or phase pointers.
-- `hirmos status` must read this section before reporting active/next delivery work.
-
-Follow-up command guidance:
-
-- When no active session exists, `hirmos continue` is not applicable.
-- Optional follow-up work should use `hirmos start "<bounded follow-up objective>"` only when grounded in approved carry-forward or separately scoped new work.
-- Do not push safe in-scope close-time checks to a new `hirmos start`; close-time carry-forward triage must first auto-resolve safe candidates or surface user-needed candidates before final close.
+Pointer maintenance follows the Current System State protocol; refresh active navigation at governed transitions and accepted outcomes at close.
 
 ## 3. Accepted-State Navigation and Latest Close
 
@@ -100,7 +56,7 @@ This section is part of `CURRENT_SYSTEM_STATE.md` so accepted-state navigation, 
 | Artifact | Purpose | Required | Last updated by session |
 |---|---|---:|---|
 | `_hirmos/system/accepted-state/CURRENT_SYSTEM_STATE.md` | Accepted-state navigation authority, current governance pointers, concise current-state summary, Work History Ledger, Source Artifact Index, and latest-close metadata | yes | |
-| `_hirmos/system/accepted-state/CARRY_FORWARD.md` | Active unresolved / future-session obligations only | yes | |
+| `_hirmos/system/accepted-state/CARRY_FORWARD.md` | Active unresolved / future-session obligations and resolved provenance | yes | |
 | `_hirmos/system/accepted-state/DECISION_LOG.md` | Conditional durable accepted/rejected/superseded decision support when explicit decision-log governance is active | conditional | |
 
 No default root accepted-state `REQUIREMENTS.md`, `DESIGN.md`, `SYSTEM_SCOPE.md`, `DECISIONS.md`, or `ACCEPTED_CHANGES.md` is created.
@@ -109,14 +65,14 @@ No default root accepted-state `REQUIREMENTS.md`, `DESIGN.md`, `SYSTEM_SCOPE.md`
 
 | Field | Value |
 |---|---|
-| Session ID | |
-| Archive path | |
-| Archive manifest | |
-| Close date | |
-| Current system state version | |
-| Accepted outcomes summary | |
+| Session ID | none |
+| Archive path | none |
+| Archive manifest | none |
+| Close date | none |
+| Current system state version | none |
+| Accepted outcomes summary | none |
 | Post-close state consistency | unknown |
-| Archive manifest concordance | unknown / PASS / PARTIAL / BLOCKED |
+| Archive manifest concordance | unknown |
 
 ### Future Session Starting Notes
 
@@ -155,7 +111,7 @@ This chronological ledger records governed HIRMOS work outcomes and source autho
 
 | Date | Work ID | Type | Status | Authority | Source Artifacts | Accepted Output / Result |
 |---|---|---|---|---|---|---|
-| | | delivery baseline / phase-session baseline / single-session / implementation / correction / close | proposed / active / completed / deferred / blocked / cancelled / superseded / history-only | path or not applicable | paths | concise result and source pointer |
+| none | none | none | none | none | none | No governed work recorded |
 
 Ledger rules: add/update one row per governed work outcome at close; trace source artifact paths; do not log routine status commands; generated synthesis is not authority unless explicitly adopted.
 
@@ -179,16 +135,16 @@ Use this index to make source requirements, design, scope, unresolved-item, evid
 
 | Field | Value | Source |
 |---|---|---|
-| Delivery governance active | YES / NO / UNCERTAIN / NOT_APPLICABLE | |
-| Delivery roadmap | none / `_hirmos/system/delivery/DELIVERY_PLAN.md` | |
-| Active delivery scope | none / `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md` | |
-| Active phase | none / `_hirmos/system/delivery/<delivery-id>/phases/PHASE-xx.md` | |
-| Active phase lifecycle status | NOT_STARTED / READY_FOR_ADOPTION / ACTIVE / BLOCKED / PARTIAL / READY_FOR_ACCEPTANCE / ACCEPTED / DEFERRED / SUPERSEDED / CANCELLED / NOT_APPLICABLE | |
-| Active phase type | GREENFIELD / BROWNFIELD / MIXED / UNKNOWN / NOT_APPLICABLE | |
-| Next recommended delivery | none / `<delivery-id>` | |
-| Next recommended delivery scope | none / `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md` | |
-| Next recommended phase | none / `<phase-id>` | |
-| Pointer consistency result | unknown / PASS / PARTIAL / BLOCKED | |
+| Delivery governance active | NO | |
+| Delivery roadmap | none | |
+| Active delivery scope | none | |
+| Active phase | none | |
+| Active phase lifecycle status | NOT_APPLICABLE | |
+| Active phase type | NOT_APPLICABLE | |
+| Next recommended delivery | none | |
+| Next recommended delivery scope | none | |
+| Next recommended phase | none | |
+| Pointer consistency result | unknown | |
 
 ## 8. Implementation State
 
@@ -211,9 +167,11 @@ Use this index to make source requirements, design, scope, unresolved-item, evid
 
 ## 10. Runtime Integration State
 
+No governed integration posture has been established. Blank posture cells are unassessed, not claims of applicability or verification.
+
 | Integration | Runtime posture | Evidence source | Limitations / next action |
 |---|---|---|---|
-| Database | DEMO_FIXTURE / INTEGRATION_BOUNDARY / LOCAL_REAL_INTEGRATION / PRODUCTION_PROVIDER_INTEGRATION / BLOCKED_PENDING_DECISION_OR_CREDENTIALS / NOT_APPLICABLE | | |
+| Database | | | Not yet evaluated |
 | Authentication | | | |
 | Email | | | |
 | SMS | | | |
@@ -225,15 +183,15 @@ Use this index to make source requirements, design, scope, unresolved-item, evid
 
 Use canonical evidence states from `_hirmos/core/protocol/CLAIM_RECONCILIATION.md` only. Keep evidence detail in `_hirmos/session/EVIDENCE.md`, IU files, delivery close records, or archives; this section stores current accepted posture and pointers only.
 
-| Evidence area | Current evidence state | Latest source | Limitations / not verified |
+| Evidence area | Current evidence state | Latest source | Limitations |
 |---|---|---|---|
-| Build | NOT_CLAIMED / NOT_RUN / CLAIMED_NOT_LOGGED / LOGGED_COMMAND_PASSED / LOGGED_COMMAND_FAILED / LOCAL_RUNTIME_VERIFIED / USER_ENVIRONMENT_VERIFIED / PRODUCTION_READINESS_VERIFIED / BLOCKED / NOT_APPLICABLE | | |
-| Tests | | | |
-| Lint / typecheck | | | |
-| Local technical setup | | | |
-| Role workflow smoke checks | | | |
-| User environment verification | | | |
-| Production readiness verification | | | |
+| Build | NOT_CLAIMED | none | Not yet evaluated |
+| Tests | NOT_CLAIMED | none | Not yet evaluated |
+| Lint / typecheck | NOT_CLAIMED | none | Not yet evaluated |
+| Local technical setup | NOT_CLAIMED | none | Not yet evaluated |
+| Role workflow smoke checks | NOT_CLAIMED | none | Not yet evaluated |
+| User environment verification | NOT_CLAIMED | none | Not yet evaluated |
+| Production readiness verification | NOT_CLAIMED | none | Not yet evaluated |
 
 ## 12. Production Readiness State
 
@@ -264,101 +222,10 @@ Record only the latest merge note for readability. Full detail remains in sessio
 | Claims downgraded or rejected | |
 | Carry-forward changes | |
 
-## Canonical Runtime and Evidence Value Rules
-
-Runtime posture fields must use only: `DEMO_FIXTURE`, `INTEGRATION_BOUNDARY`, `LOCAL_REAL_INTEGRATION`, `PRODUCTION_PROVIDER_INTEGRATION`, `BLOCKED_PENDING_DECISION_OR_CREDENTIALS`, `NOT_APPLICABLE`.
-
-Evidence state fields must use only: `NOT_CLAIMED`, `NOT_RUN`, `CLAIMED_NOT_LOGGED`, `LOGGED_COMMAND_PASSED`, `LOGGED_COMMAND_FAILED`, `LOCAL_RUNTIME_VERIFIED`, `USER_ENVIRONMENT_VERIFIED`, `PRODUCTION_READINESS_VERIFIED`, `BLOCKED`, `NOT_APPLICABLE`.
-
-Do not use shorthand values such as `observed`, `build pass`, `LOCAL_REAL`, `ACCEPTED_AT_CLOSE`, or `NOT_IMPLEMENTED` in posture/evidence/status fields. Put nuance in source/rationale/limitations fields.
-
 ## Cross-Run Lessons Applied
 
 | Lesson source | Accepted lesson | Applied to | Requirement / DU reference | Evidence / decision reference |
 |---|---|---|---|---|
-| | | requirements / design / implementation / UX / test / package / carry-forward | | |
+| none | none | none | none | none |
 
 Rejected or deferred lessons belong in conditional `DECISION_LOG.md` when explicit governance is active, or in `CARRY_FORWARD.md` when they are active obligations.
-
-### Close-Time Delivery Pointer Refresh Rule
-
-When a session closes delivery-governed work, this pointer section must be refreshed from the accepted close transaction, not copied from stale pre-close state.
-
-Required refresh inputs: `SESSION_LEDGER.md` close/update control pointers Close-Time Delivery / Phase Pointer Refresh; parent `DELIVERY_PLAN.md` roadmap/register Delivery Status Pointer Index and `DELIVERY_SCOPE.md` close verification; adopted `PHASE-xx.md` Close-Time Phase Status Update; session `ARCHIVE_MANIFEST.md`; `SESSION_SCOPE.md` close-verification verdict; Current System State delivery pointers refreshed or explicitly verified unchanged.
-
-If no pointer value changed, record explicit unchanged verification. Missing or stale delivery pointers block normal close.
-
-## Phase Progress Pointer Rule
-
-When a multi-session phase closes as `PARTIAL`, `BLOCKED`, or `DEFERRED`, Current System State must point to the still-active phase, the next phase, or the explicit carry-forward target.
-
-## Phase Acceptance Pointer Rule
-
-When a phase becomes `ACCEPTED`, Current System State must update active delivery pointers so the accepted phase is the last accepted phase, the next recommended phase is explicit, and no stale active phase pointer implies more work remains unless an amendment/new phase opens.
-
-## Phase Lifecycle Status Pointer Rule
-
-`hirmos status` must read this accepted-state pointer section before reporting active delivery work and must surface a Phase Lifecycle Status Report with phase lifecycle status, phase type, Phase Entry Gate status, Phase Progress Pointer Index status, Carry-Forward Items status, Phase Acceptance Evidence Gate status, pointer concordance, blocked controls, and exactly one recommended next command.
-
-Current System State must remain pointer-only: it may point to Delivery Plan, Phase, archive, and evidence locations, but must not duplicate detailed phase scope or acceptance evidence.
-
-## Archive Manifest Concordance Rule
-
-`CURRENT_SYSTEM_STATE.md` must agree with the latest session `ARCHIVE_MANIFEST.md` before future sessions treat the latest close as accepted current truth. The archive manifest is history-only evidence; it supports accepted-state concordance but does not replace this file.
-
-Required concordance fields: latest accepted session id; latest archive path; accepted outcomes applied or explicitly rejected/not applied; active carry-forward items copied to `CARRY_FORWARD.md`; durable delivery pointers refreshed or explicitly verified unchanged; archived `SESSION_STATE.json` normalized to terminal history state; active `_hirmos/session/SESSION_STATE.json` reset to idle.
-
-## Update Contract: Active Navigation vs Close Outcomes
-
-Active navigation pointers may be refreshed during governed `hirmos start` / `hirmos continue` transitions when active delivery, phase, session, unresolved-register, or next-command pointers change. These pointer updates do not by themselves claim accepted completion.
-
-Accepted-state outcome rows, latest accepted close metadata, final Work History Ledger outcomes, accepted-state summary changes, and archive concordance are updated during `hirmos close`.
-
-## PROD-L8.19 Transition / Close Chronology Note
-
-Active navigation pointers may change during governed transitions such as delivery acceptance, phase instantiation, session-baseline creation, and correction-session start. Accepted-state summaries, Work History Ledger outcome rows, latest-close metadata, and completed/accepted history are updated at close. Active/proposed rows recorded before close must be labeled ACTIVE / PROPOSED, not accepted.
-
-## PROD-L8.21 Source Artifact Index Placeholder Rule
-
-The Source Artifact Index must avoid blank placeholder rows. For each inactive optional source class, use explicit values such as `none`, `not separately created`, `not yet created`, `not evaluated`, or a concrete source path. Blank cells are not valid current-state navigation.
-
-## PROD-L8.23 Generated Source Index Concordance
-
-Generated Source Artifact Index rows must not be blank placeholders. Blank requirement/design/evidence source rows are stale navigation surfaces. Use concrete paths, `none`, `not separately created`, `not evaluated`, or `not yet created`.
-
-## PROD-L8.24 Source Artifact Index Runtime Placeholder Guard
-
-Generated `Source Artifact Index` rows must not include empty first cells, empty source-path cells, generic placeholder text, or template instruction rows such as `delivery / session / archive / generated synthesis`. Replace inactive classes with explicit `none`, `not separately created`, `not evaluated`, or concrete artifact paths.
-
-## PROD-L8.26 Accepted-State Navigation Simplification and Evidence Posture
-
-`CURRENT_SYSTEM_STATE.md` is pointer-complete, not evidence-complete. At delivery close, record compact accepted-state navigation and evidence posture without duplicating full delivery, phase, session, IU, or evidence content. Result may be `CLOSED_ACCEPTED`, `CLOSED_PARTIAL`, `BLOCKED`, `FAILED`, `DEFERRED`, or `SUPERSEDED`. Implementation acceptance, local runtime verification, and production verification must remain separate.
-
-If critical-flow, provider, browser, image-generation, database, or production evidence is `NOT_RUN`, `BLOCKED`, or absent, this file must not claim broad `LOCAL_RUNTIME_VERIFIED`, `USER_ENVIRONMENT_VERIFIED`, or `PRODUCTION_READINESS_VERIFIED` for the whole delivery.
-
-## PROD-L8.31 Generated-Run Pointer Concordance Gate
-
-When a generated delivery/session reaches close or partial close, current system state must be refreshed before final output:
-
-- Active development context refreshed: YES / NO / NOT_APPLICABLE
-- Delivery pointer concordant with delivery plan/scope: YES / NO / NOT_APPLICABLE
-- Active/next phase pointer concordant with durable phase files: YES / NO / NOT_APPLICABLE
-- Evidence/carry-forward posture reflected without overclaim: YES / NO / NOT_APPLICABLE
-- Generated-run mechanical gate result reflected: YES / NO / NOT_APPLICABLE
-
-Stale or missing delivery/current-state pointers must be reported with other generated-run mechanical failures rather than masking them.
-## PROD-L8.32L Derived Pointer Index Contract
-
-Pointer tables in this artifact are navigation caches over canonical source artifacts. They may be generated or refreshed from filesystem paths, active session state, session ledger rows, delivery/phase directories, archive manifests, and carry-forward records. Do not hand-maintain pointer rows as independent truth; stale pointer rows block continuation until reconciled. If a source artifact is absent because its concern is not applicable, record `none` / `not created because not applicable`, not a placeholder path.
-
-Literal rule: source artifacts win over derived pointer caches.
-
-
-## PROD-L8.32Q Accepted-State Concordance Simplification
-
-Accepted-state navigation must not require duplicated delivery status logs. Current delivery/phase posture is derived from delivery scope close posture, phase acceptance records, session archive manifests, evidence records, and roadmap/status pointer indexes. Stale pointer rows are defects; stale narrative status logs should not be created.
-
-
-## PROD-L8.33G Carry-forward lifecycle summary rule
-
-`CURRENT_SYSTEM_STATE.md` summarizes carry-forward posture but does not own carry-forward lifecycle truth. Active and resolved carry-forward records live in `_hirmos/system/accepted-state/CARRY_FORWARD.md`. A claim that a carry-forward item is resolved, user-verified, or production-verified must point to the matching resolved row in `CARRY_FORWARD.md`.

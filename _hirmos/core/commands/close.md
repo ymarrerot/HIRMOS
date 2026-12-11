@@ -17,6 +17,10 @@ Terminal states: Closed / Archived / Closed Partial / Close Blocked / Blocked / 
 
 Read this command file first, apply its gate checklist exactly, and read deeper protocols only when this command file names a gate requiring deeper detail, validation fails, or active artifacts contradict each other. Do not route through the removed runtime packet wrapper layer.
 
+Append a fresh scoped pre-close mechanical gate record for the current pass and use the proposed-completion check in `VALIDATION_AND_EVIDENCE.md` on the actual proposed close records before their result is available. Record the actual successful result in that table before archive preservation. Do not reuse an implementation-completion PASS.
+
+If a validation or local command-construction defect occurs, apply the bounded representation recovery rule in `_hirmos/core/protocol/VALIDATION_AND_EVIDENCE.md` before affected advancement. A genuine or uncertain FACT failure remains governed; an existing hold is not automatically reopened.
+
 ## Runtime gate checklist
 - Command-state gate and Command-state close transition: close is legal only from an active close-ready state.
 - Required state mutation: normalize active/archived state, reset active session, and surface exactly one legal next command.
@@ -25,6 +29,7 @@ Read this command file first, apply its gate checklist exactly, and read deeper 
 - PROD-L6 accepted-state/history/archive alignment: archive and accepted state must not diverge.
 - PROD-L8.27 Pre-Archive Validation Gate and Archive Immutability: run the active-session validator before archive preservation; Historical governance/evidence failures must not be patched.
 - PROD-L8.32K close validator invocation: close, archive, closed-partial, or accepted-state transition claims require an active gate validator result recorded before the claim; validator failures block archive/reset.
+- Live archive-before-reset gate: if staging a close, publish accepted-state changes and the normalized archive first; verify the live archive inventory and contents against the validated staged archive before any active-session removal or reset. A staged PASS does not establish live preservation. On copy/verification failure retain active session artifacts and report Close Blocked.
 - PROD-L8.28 Generated IU Active Close Gate: Do not archive first and then expand historical IU files.
 - PROD-L8.31 Generated-Run Close Gate: require explicit approval/deferral source and Delivery/current-state pointer reconciliation.
 - Durable Delivery Pointer Close Requirement: Close is blocked if `Next recommended delivery` or Current System State delivery pointers conflict.
@@ -60,6 +65,8 @@ Allowed dispositions: AUTO_RESOLVED_NOW, USER_RESOLVED_NOW, APPROVED_CARRY_FORWA
 There is no active session, so `hirmos continue` is not applicable. Post-close follow-up guidance must recommend `hirmos start` for approved carry-forward or separately scoped work.
 If any check fails, surface Close Blocked.
 
+
+Before publishing a governed pause, apply the mandatory template conformance rule in `_hirmos/core/protocol/GOVERNED_CHECKPOINTS.md`; do not replace the prescribed checkpoint with a shorter summary.
 
 ## Artifact synchronization rule
 

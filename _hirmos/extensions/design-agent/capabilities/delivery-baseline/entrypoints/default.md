@@ -23,7 +23,7 @@ Prepare the Delivery Baseline — Review or Change checkpoint without instantiat
 
 1. Confirm `SESSION_STATE.json.session_focus` before producing artifacts.
 2. Use the active authority and unresolved-item target required by `_hirmos/core/protocol/CAPABILITY_ROUTING.md`.
-3. Do not create artifacts outside the selected focus.
+3. Apply Complete requested outcome and progressive delivery authority in `_hirmos/core/protocol/DELIVERY_GOVERNANCE.md` before the first checkpoint. Preliminary roadmap scopes for defined follow-on deliveries are planning within this focus; only the selected delivery receives review-ready authority and register. Do not instantiate later phase/session/IU authority.
 4. Record capability status in `_hirmos/session/SESSION_LEDGER.md`.
 
 ## Activation triggers

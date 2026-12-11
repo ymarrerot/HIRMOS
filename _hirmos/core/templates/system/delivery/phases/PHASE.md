@@ -102,11 +102,14 @@ Required when `Phase type` is `GREENFIELD` or `MIXED`.
 
 Required when `Phase type` is `BROWNFIELD` or `MIXED`.
 
-- Accepted-state preservation boundary:
-- Regression-sensitive areas:
-- Migration / compatibility obligations:
-- Existing behavior that must not change:
-- Rollback / recovery consideration:
+- Preservation baseline:
+- Affected existing surfaces:
+- Regression-sensitive behavior:
+- Do-not-touch boundaries:
+- Compatibility constraints:
+- Data/migration safety constraints:
+- Rollback/recovery considerations:
+- Regression evidence required:
 - Validation level required:
 
 ## Mixed Phase Rule

@@ -17,6 +17,8 @@ Terminal states: Needs User Decision / Session Baseline Review / IU Planning Req
 
 Read this command file first, apply its gate checklist exactly, and read deeper protocols only when this command file names a gate requiring deeper detail, validation fails, or active artifacts contradict each other. Do not route through the removed runtime packet wrapper layer.
 
+If a validation or local command-construction defect occurs, apply the bounded representation recovery rule in `_hirmos/core/protocol/VALIDATION_AND_EVIDENCE.md` before affected advancement. A genuine or uncertain FACT failure remains governed; an existing hold is not automatically reopened.
+
 ## Runtime gate checklist
 - PROD-L8.32Z Start Non-Implementation Boundary: `hirmos start` is a non-implementation command. It may inspect, design, scope, create/update HIRMOS governance artifacts, and surface a governed baseline checkpoint only. It must not edit project/source files outside `_hirmos/`.
 - PROD-L8.32Z pre-edit gate: detailed user implementation instructions are scope input, not implementation authorization; no material project/source edit is allowed before accepted baseline authority exists.
@@ -43,12 +45,18 @@ Read this command file first, apply its gate checklist exactly, and read deeper 
 
 ## State mutation and terminal boundary
 Required state mutation: set active session id, focus, lifecycle status, allowed commands, recommended command, blocking reason, and updated timestamp.
+Before surfacing a focus-appropriate baseline, check whether project collaboration policy enables the `baseline_challenge` activity. If enabled, resolve the `technical-review` declaration and apply its draft milestone and the [Capability Collaboration protocol](../protocol/CAPABILITY_COLLABORATION.md). Resolve any required challenge hold before reporting the baseline ready for acceptance.
+
 The final start state is the focus-appropriate governed checkpoint. Mandatory implementation-readiness pause: must not begin implementation during `hirmos start`, even when the user provides complete implementation details or says to implement after a design summary. `hirmos start` treats implementation details as scope input only. If IU mode is expected, the checkpoint must say the next continuation creates the IU plan/files and pauses for IU review; it must not say the next continuation begins implementation. If IU mode is not required, the checkpoint must still require accepted baseline authority before material project/source edits.
 If preconditions fail, stop at Fail-Closed.
 
 ## Follow-up work after no active session exists
 When no active session exists, do not recommend `hirmos continue`. Recommend a concrete start command, for example: `hirmos start "Run local E2E smokes for <delivery-id> and update evidence posture"`.
 
+
+Before publishing a governed pause, apply the mandatory template conformance rule in `_hirmos/core/protocol/GOVERNED_CHECKPOINTS.md`; do not replace the prescribed checkpoint with a shorter summary.
+
+For a staged whole-product request, apply Complete requested outcome and progressive delivery authority in `_hirmos/core/protocol/DELIVERY_GOVERNANCE.md` before selecting the first delivery baseline.
 
 ## Artifact synchronization rule
 

@@ -4,18 +4,17 @@
 
 ### Purpose
 
-Execute one sealed implementation unit contract using its `IU-xx.md` artifact as the execution authority, while appending implementation evidence only to append-only execution sections.
+Execute the authorized assignment under the accepted Session Scope for explicit lightweight no-IU work or the applicable full sealed IU when IU mode applies. Delegation alone is not an IU trigger.
 
 ### Produces
 
-- append-only updates to `_hirmos/session/implementation-units/IU-xx.md` Execution Record section
-- project/file changes authorized by the unit
-- validation/evidence entries appended to the IU Execution Record and/or `_hirmos/session/EVIDENCE.md` when nontrivial evidence cannot fit cleanly in the IU artifact
+- authorized project/file changes and direct validation evidence
+- append-only IU Execution Record when applicable, otherwise existing session ledger/evidence; use EVIDENCE.md when evidence cannot fit cleanly
 - `_hirmos/session/SESSION_LEDGER.md` execution-control updates
 
 ### Terminal States
 
-- COMPLETED — unit execution finished and evidence was recorded.
+- COMPLETED — authorized execution finished and evidence was recorded.
 - BLOCKED — execution cannot continue under current authority.
 - FAILED — execution was attempted and failed within scope.
 - ROUTE_BACK_REQUIRED — execution exposes invalid design/scope/current-state assumptions.
@@ -23,52 +22,45 @@ Execute one sealed implementation unit contract using its `IU-xx.md` artifact as
 
 ## Activation triggers
 
-- the IU plan has been explicitly accepted for execution
-- `SESSION_LEDGER.md` records `IU_EXECUTION_AUTHORIZED`
-- an approved implementation unit is ready to execute
-- implementation stage is active
+- implementation stage is active and current command permits material execution
+- accepted lightweight Session Scope with prospective execution authorization, or accepted IU plan, `IU_EXECUTION_AUTHORIZED` and a ready sealed IU
 
 ## Required inputs
 
-- `_hirmos/session/SESSION_SCOPE.md`
-- `_hirmos/session/unresolved-items.md`
-- one sealed `_hirmos/session/implementation-units/IU-xx.md` with complete Unit Scope / Authority and Pre-Execution Checks
-- stack/project context and required files
+- `_hirmos/session/SESSION_SCOPE.md`, current state and ledger, `_hirmos/session/unresolved-items.md`
+- when IU mode applies, complete sealed `_hirmos/session/implementation-units/IU-xx.md` and predecessor results as applicable
+- relevant stack/project context, criteria, files and tests
 
 ## Execution controls contributed
 
 - implementation execution control
-- unit evidence control
+- validation/evidence control (unit evidence when IU mode applies)
 
 ## Method
 
 This capability inherits shared extension rules from `_hirmos/extensions/implementation-agent/entrypoints/default.md`; confirm the parent extension entrypoint has been read before executing this capability.
 
-Execution must:
+1. Verify current accepted scope, command, continuation, and no gated blocker. In IU mode: Read the target `IU-xx.md` artifact directly, verify the full sealed IU contract and non-placeholder authority, plan acceptance, `IU_EXECUTION_AUTHORIZED` and predecessor review as applicable. Do not execute from prose, checkpoint summaries or old split artifacts; stop and route back if authority is inadequate.
+2. For `LIGHTWEIGHT_NO_IU`, require explicit accepted scope, zero IUs, `NOT_REQUIRED`, plan `NOT_APPLICABLE`, substantive rationale and prospective `Pre-Material-Edit Ledger Row` with `LIGHTWEIGHT_NO_IU`. Do not fabricate an IU or extra acceptance checkpoint. Hold if the task actually needs IU mode or accepted scope is inadequate.
+3. Confirm exact permitted files and the actual prospective authorization. Use the existing ledger pre-edit form (`core/templates/session/SESSION_LEDGER.md`, PROD-L8.24); bind the actual execution pass, session, scope/target and timestamp before validation. Record the actual current pre-edit validator PASS before any material edit or delegated execution. At actual first edit, complete the reserved Material Edit Start Record with the later observed event/timestamp; never rewrite planning or prior execution chronology. Inspect current project and relevant existing tests/tooling. Run targeted baseline when practical under accepted testing posture; otherwise record NOT_RUN with reason/risk.
+4. Evaluate the declared collaboration point as below, or proceed inline where permitted. Modify only files/areas authorized by the accepted assignment and preserve valid tests. Directly validate actual candidate and integrated result as applicable. Do not change sealed contract authority; route back if implementation reality invalidates authority.
+5. Record actual actions, files, validation, runtime posture, evidence, limitations, test-change rationale, and result in the applicable existing execution/evidence owner. Record blockers and route-back in ledger and unresolved register. Do not claim unit or lightweight completion before required review, integration and direct validation.
 
-1. Read the target `IU-xx.md` artifact directly.
-2. Confirm the Unit Scope / Authority is non-placeholder and the contract status is `SEALED` before material edits.
-3. Confirm the Session Scope still authorizes the unit.
-4. Confirm `unresolved-items.md` has no gated blocker for the unit.
-5. Inspect current project files and the relevant existing tests/test tooling before editing.
-6. When the sealed Automated Testing Posture identifies relevant existing tests, run the targeted pre-change baseline when practical and record `NOT_RUN` with reason/risk when it cannot be run.
-7. Modify only files/areas authorized by the sealed IU contract, including required test additions/updates/cleanup.
-8. Append actions, files changed, validation, runtime posture, evidence, limitations, test/fixture/validator change rationale when applicable, and execution result to the `Execution Record` section only.
-9. Record route-back or blocker conditions in `SESSION_LEDGER.md` and `unresolved-items.md` when applicable.
+### Optional isolated implementation handoff
 
-Do not execute from prose, checkpoint summaries, or old split artifacts. The sealed IU Contract sections are the execution authority. The executor must not edit sealed contract sections after material implementation starts; if contract authority is wrong or incomplete, stop and route back instead of repairing the contract during execution.
+At `authorized_assignment_ready`, after applicable ordinary authority and pre-edit gates pass, apply project policy and `_hirmos/core/protocol/CAPABILITY_COLLABORATION.md`. Use the same declared role, milestone and request helper for accepted lightweight Scope or sealed IU. The selected coding tool performs native execution; the worker creates a separate candidate, not a live edit or governance decision. The Runner verifies current authority, returned scope, tests, exact candidate and required independent review before integration. For an IU, required independent candidate review precedes integration and normal local Unit Review follows. For the entire lightweight assignment, required independent aggregate review precedes integration and normal local aggregate reconciliation follows. Integrate only exact satisfactory bytes and directly validate. Do not duplicate review solely because governance records changed. Required unavailable collaboration or unsafe/stale candidate holds; recommended collaboration may fall back inline only where normal authority and assurance permit and no worker remains in an uncertain state. No new launcher or execution infrastructure.
 
 ### Governed automated-testing execution
 
 Apply `_hirmos/core/protocol/VALIDATION_AND_EVIDENCE.md`. Required tests are implementation deliverables, not optional validation cleanup.
 
-- Add meaningful unit tests for material isolated deterministic behavior when the sealed posture requires them.
+- Add meaningful unit tests for material isolated deterministic behavior when the accepted testing posture requires them.
 - Extend existing tests when governed behavior changes and preserve still-valid assertions for unchanged behavior.
 - Remove/update logically orphaned tests and stale fixtures when the governed behavior they represent was explicitly changed or removed.
 - Do not respond to a failing valid test by deleting it, skipping it, loosening assertions, trivializing fixtures, regenerating expected outputs, increasing mocks, or otherwise weakening evidence merely to obtain PASS.
 - If an existing test appears invalid while its governing behavior remains authoritative, record `INVALID_TEST_CORRECTION` with why the test was invalid and what replacement evidence preserves/improves behavioral coverage.
 - If behavior authority must change to make the intended implementation correct, route back/amend/reseal before using that change to justify a different test expectation.
-- For material test/fixture/validator deltas, complete the IU Test / Fixture / Validator Change Rationale before review.
+- For material test/fixture/validator deltas, complete the Test / Fixture / Validator Change Rationale in the applicable IU Execution Record or existing session evidence before review.
 
 
 
@@ -77,7 +69,7 @@ Apply `_hirmos/core/protocol/VALIDATION_AND_EVIDENCE.md`. Required tests are imp
 
 ### Governance posture check
 
-Implementation execution is not autonomous code editing followed by HIRMOS reporting. Before editing, confirm that the active IU contract is sealed execution authority and that the current command state permits implementation. If not, stop before mutation. During and after execution, append only to execution/evidence sections; do not update contract status, scope, acceptance criteria, or authority fields to make the record look compliant.
+Implementation execution is not autonomous code editing followed by HIRMOS reporting. Before editing, confirm current command state and accepted execution authority (sealed IU when IU mode applies, otherwise accepted lightweight Session Scope). If not, stop before mutation. During and after execution, append only to applicable execution/evidence sections; do not update contract status, scope, acceptance criteria, or authority fields to make the record look compliant.
 
 Apply the shared Required behavior baseline in `_hirmos/core/authority/SHARED_CAPABILITY_CONTROLS.md`. This entrypoint retains only capability-specific obligations below; do not duplicate the shared checklist here.
 
@@ -88,6 +80,10 @@ Apply the shared interaction-posture rules in `_hirmos/core/authority/SHARED_CAP
 ## Unresolved-item producer obligation
 
 Apply the shared unresolved-item producer obligation in `_hirmos/core/authority/SHARED_CAPABILITY_CONTROLS.md` and the owning protocol: this capability MUST apply `_hirmos/core/protocol/UNRESOLVED_ITEMS.md`. It must record exactly one producer outcome in the focus-appropriate unresolved register: `ITEMS_FOUND`, `NONE_FOUND`, `NOT_APPLICABLE`, or `BLOCKED`. When items exist, preserve current status, downstream impact, and revalidation point.
+
+## IU-specific authority and execution controls
+
+The following IU-specific checks apply only when IU mode is active. The common prospective, mechanical and baseline authority gates above apply to both routes.
 
 ## PROD-L8.19 execution authority gate
 
@@ -118,9 +114,11 @@ After `Contract status: SEALED` and before the first material project-file edit,
 
 Before material edits, implementation execution must reject thin generated IU stubs. `Contract status: SEALED` is not sufficient unless the IU also contains the full non-placeholder sealed contract areas, `LLM Write Permission:` lines, verification/evidence requirements, binary acceptance criteria, and failure/route-back condition.
 
-During execution, append concrete execution evidence to the Execution Record. Before claiming unit execution complete, the IU must show `Execution status: COMPLETED`, changed files/actions, validation/check outcomes, claim evidence, limitations, and execution result. If tests, fixtures, mocks, snapshots, validators, expected-output files, or regression fixtures changed, the Test / Fixture / Validator Change Rationale must classify the test delta, trace behavioral-authority changes when applicable, identify weakening risk, and be completed before review.
+During execution, append concrete evidence under the existing IU template `Execution Record` headings: `Actions Performed`, `Files / Artifacts Changed`, `Validation / Checks Performed During Execution`, `Claim Evidence Produced`, and `Execution Result`. Reopen those sections before declaring execution complete; preserve all applicable testing/runtime/issue fields. Use pointers to actual logs and file evidence rather than re-copying output. `Execution status: COMPLETED` requires the actual actions, files, checks, claim evidence, limitations and result; it is not Unit Review. If tests, fixtures, mocks, snapshots, validators, expected-output files, or regression fixtures changed, the Test / Fixture / Validator Change Rationale must classify the test delta, trace behavioral-authority changes when applicable, identify weakening risk, and be completed before review.
 
 ## PROD-L8.31 Mechanical Execution Block
+
+Applies to both routes; IU count and contract checks apply only in IU mode.
 
 Implementation execution must block when generated-run mechanical gates fail. Do not execute if:
 
@@ -144,8 +142,11 @@ Implementation execution must not start from a `SESSION_SCOPE.md` IU table, prev
 
 ## PROD-L8.32K Runtime Boundary Execution Block
 
-Implementation execution must not start from session baseline acceptance or IU planning completion. It may start only after `SESSION_LEDGER.md` records `IU_EXECUTION_AUTHORIZED` after IU plan review and the active gate validator result allows execution. If the validator is not run or fails, do not edit project files.
+When IU mode applies, implementation execution must not start from session baseline acceptance or IU planning completion. It may start only after `SESSION_LEDGER.md` records `IU_EXECUTION_AUTHORIZED` after IU plan review and the active gate validator result allows execution. If the validator is not run or fails, do not edit project files.
 
 ## PROD-L8.32Z baseline acceptance gate
 
 Material project/source edits require accepted baseline authority recorded in `SESSION_SCOPE.md` and `SESSION_LEDGER.md`. When IU mode applies, accepted baseline authority authorizes IU planning only; implementation execution still requires full IU artifacts, IU plan review, and `IU_EXECUTION_AUTHORIZED`.
+
+
+For the IU template Execution Result, record the actual immediate next action at the time of that result (Unit Review after completed execution, or the applicable retry/route-back/hold), not the pre-execution IU Plan acceptance or authorization. Later session navigation is owned by the current state and ledger. Preserve earlier execution and review evidence append-only.

@@ -24,7 +24,7 @@ Decompose the implementation scope authorized by `_hirmos/session/SESSION_SCOPE.
 - accepted session baseline requires or plans implementation units, but IU execution has not been authorized
 
 - the Session Scope authorizes implementation
-- implementation is non-trivial, multi-file, risky, or delegated to an implementation agent
+- implementation is non-trivial, multi-file, risky, or otherwise needs decomposition for safe execution
 - implementation-readiness requires unit decomposition
 
 ## Required inputs
@@ -57,6 +57,12 @@ Planning must:
 8. Record the capability decision and evidence in `SESSION_LEDGER.md`.
 
 Do not create standalone `SESSION_SCOPE.md Implementation Unit Plan`, duplicate IU request files, duplicate IU execution files, duplicate IU review files, or duplicate IU retry files. Unit contract, execution, review, retry, and handoff content live inside each `IU-xx.md` artifact, but the IU Contract sections are sealed authority and later execution/review/retry sections are append-only records.
+
+### Aggregate IU Plan challenge
+
+At `iu_plan_ready`, after the complete sealed IU set and its planning records pass generated-artifact validation but before first IU Plan publication, apply the declared `iu_plan_challenge` under the shared collaboration protocol. Under `follow_capability` select recommended review when the actual recorded planned IU count is at least two; `require` selects every actual IU Plan. A no-IU route has no milestone. Bind the accepted scope, every IU contract, applicable parent/requirements/design/register and material source evidence; allow authorized exploration of the complete relevant repository. Review collective engineering coverage, not just mapped IDs.
+
+Reconcile verified findings before publication. For a correction within accepted scope, while the plan is unaccepted, execution unauthorized and all material edits unstarted, use the existing recorded contract reopening/supersession route within planning: record the affected contracts, prior seal/request and reason before revision, update affected coverage and verification, reseal with actual evidence and rerun generated-artifact validation. Preserve prior review and seal history in existing ledger records. Do not change accepted authority or weaken an execution gate; if existing authority cannot support revision, hold or route back under normal governance. Apply the shared plan-stage disclosure rule. Outstanding required review blocks readiness; recover it at the same milestone through legal Continue. No new execution authority or acceptance pause.
 
 ### Governed automated-testing planning
 
@@ -113,7 +119,7 @@ This capability must produce generated IU artifacts that can pass runtime valida
 
 
 ## PROD-L8.24 Pre-Execution Ledger Duty
-After creating the IU set and before implementation execution, write the `Pre-Material-Edit Ledger Row` into `_hirmos/session/SESSION_LEDGER.md`. This row must state that material implementation has not started, identify the IU files verified, record `Retrospective checkpoint or IU expansion: NO`, and authorize or block execution. Do not wait until close/archive to add or expand IU authority.
+After creating the IU set, before validating/publishing the IU Plan, instantiate `PROD-L8.24 Pre-Execution Ledger Enforcement` / `Pre-Material-Edit Ledger Row`, the IU Set Authority Checkpoint and reserved `Material Edit Start Record` in the order and field shape of `_hirmos/core/templates/session/SESSION_LEDGER.md`. Record the actual planning pass, timestamp, session, verified sealed files and evidence, including `Retrospective checkpoint or IU expansion: NO` only if established; planning decision is BLOCKED for execution and start remains NOT_STARTED. Check these live records before invoking validation. Do not wait for execution, close or archive to create them, and do not grant execution authorization here.
 
 Compatibility note: implementation-unit planning creates execution authority before material work and must not reconstruct task files after implementation as if they were pre-existing authority.
 

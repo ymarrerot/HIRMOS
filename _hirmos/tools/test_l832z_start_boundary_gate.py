@@ -2,93 +2,21 @@
 """Focused fixtures for PROD-L8.32Z start non-implementation boundary; expected at least 3 L8.32Z focused cases."""
 from __future__ import annotations
 
-import json
-import shutil
-import subprocess
-import sys
-import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-HIRMOS = HERE.parent
+from _fixture_support import (
+    assert_rejected, clean_session_fixture, replace_text, run_cases, run_validator, write_active_state,
+)
+from test_l833a_continue_integration_gate import write_unauthorized_iu_edit
+from test_validator_regressions import _l834_fixture_testing_posture
 
 
-def make_bootstrap_report() -> str:
-    rows = []
-    for i in range(1, 17):
-        rows.append(
-            f"Q{i}. fixture question — Answer: fixture answer {i}; Source: _hirmos/core/bootstrap.md; Answer basis: ANSWERED_FROM_CORE_PROTOCOLS"
-        )
-    return "\n".join([
-        "# Bootstrap Report",
-        "",
-        "Status: PASSED",
-        "Purpose: fixture bootstrap report for focused validator tests.",
-        "",
-        "## Runtime Bootstrap Summary",
-        "| Field | Value / pointer |",
-        "|---|---|",
-        "| Status | PASSED |",
-        "",
-        "## Bootstrap Discipline Answers",
-        "| Question | Answer | Source | Answer basis |",
-        "|---|---|---|---|",
-        *rows,
-        "",
-        "## Allowed Next Action",
-        "hirmos continue",
-        "",
-    ])
-
-
-def make_copy() -> Path:
-    tmp = Path(tempfile.mkdtemp(prefix='hirmos-l832z-'))
-    dst = tmp / '_hirmos'
-    shutil.copytree(HIRMOS, dst, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store'))
-    for rel in ['session', 'system/history']:
-        path = dst / rel
-        if path.exists():
-            shutil.rmtree(path)
-    (dst / 'session').mkdir(parents=True, exist_ok=True)
-    (dst / 'session' / '.gitkeep').write_text('')
-    (dst / 'session' / 'implementation-units').mkdir(parents=True, exist_ok=True)
-    (dst / 'session' / 'implementation-units' / '.gitkeep').write_text('')
-    (dst / 'session' / 'bootstrap').mkdir(parents=True, exist_ok=True)
-    (dst / 'session' / 'bootstrap' / '.gitkeep').write_text('')
-    (dst / 'session' / 'bootstrap' / 'BOOTSTRAP_REPORT.md').write_text(make_bootstrap_report())
-    (dst / 'system' / 'history' / 'sessions').mkdir(parents=True, exist_ok=True)
-    (dst / 'system' / 'history' / 'sessions' / '.gitkeep').write_text('')
-    (dst / 'session' / 'unresolved-items.md').write_text((dst / 'core/templates/session/unresolved-items.md').read_text())
-    write_state(dst, status='active', lifecycle_stage='implementation_readiness', continuation_pass=0)
-    return dst
-
-
-def write_state(root: Path, *, status: str, lifecycle_stage: str, continuation_pass: int) -> None:
-    state = json.loads((root / 'core/templates/session/SESSION_STATE.json').read_text())
-    state.update({
-        'status': status,
-        'session_id': '2026-07-06-001' if status != 'idle' else '',
-        'session_focus': 'single_session' if status == 'active' else 'idle',
-        'lifecycle_stage': lifecycle_stage,
-        'active_authority': '_hirmos/session/SESSION_SCOPE.md' if status == 'active' else None,
-        'continuation_pass': continuation_pass,
-        'pending_correction': False,
-        'allowed_next_commands': ['hirmos continue', 'hirmos status'] if status == 'active' else ['hirmos start', 'hirmos status'],
-        'recommended_next_command': 'hirmos continue' if status == 'active' else 'hirmos start',
-        'updated_at': '2026-07-06T00:00:00Z',
-    })
-    (root / 'session' / 'SESSION_STATE.json').write_text(json.dumps(state, indent=2) + '\n')
-
-
-def write_scope(root: Path, *, accepted: bool, iu_required: bool = False) -> None:
+def write_scope(root: Path, *, accepted: bool, no_iu_rationale: str) -> None:
     status = 'ACCEPTED' if accepted else 'UNDER_BASELINE_REVIEW'
     baseline = 'YES' if accepted else 'NO'
-    iu = 'YES' if iu_required else 'NO'
-    edit_auth = 'AUTHORIZED_WITHOUT_IU' if accepted and not iu_required else ('REQUIRES_IU_EXECUTION_AUTHORIZATION' if iu_required else 'NOT_AUTHORIZED')
-    (root / 'session' / 'SESSION_SCOPE.md').write_text(f"""# Session Scope
-
-Status: active-session Main Artifact.
-Purpose: fixture scope for L8.32Z.
+    edit_auth = 'AUTHORIZED_WITHOUT_IU' if accepted else 'NOT_AUTHORIZED'
+    (root / 'session/SESSION_SCOPE.md').write_text(f"""# Session Scope
 
 ## 1. Session Identity
 
@@ -97,87 +25,176 @@ Purpose: fixture scope for L8.32Z.
 
 ## 3. Authorized Scope / Outcome
 
-- Authorized outcome: fixture product change
+- Authorized outcome: simulated fixture source edit
 - Project-file mutation authorized before baseline acceptance: NO
 - Baseline acceptance authority recorded: {baseline}
 - Material project/source edit authorization: {edit_auth}
 
 ## 10. Implementation Boundary and IU Planning Pointers
 
-- Implementation units required: {iu}
+- IU mode / IU planned: NO
+- IU required/requested decision: NOT_REQUIRED
+- No-IU rationale, if applicable: {no_iu_rationale}
 - Accepted baseline authority is required before any material project/source edit.
-""")
+""" + _l834_fixture_testing_posture())
 
 
-def write_ledger(root: Path, *, baseline_accepted: bool, material_edit: bool, iu_authorized: bool = False) -> None:
-    ledger = (root / 'core/templates/session/SESSION_LEDGER.md').read_text()
-    register_marker = '|---:|---|---|---|---|---|---|---|---|\n'
-    gate_marker = '| BASELINE_ACCEPTED_OR_AMENDED | material project/source edits | PENDING / PASS / BLOCKED / NOT_APPLICABLE | user continuation + `SESSION_SCOPE.md` status | Continuation Pass Register | implementation readiness or IU planning |'
+def write_material_edit(root: Path, *, baseline_accepted: bool) -> None:
+    ledger = '# Session Ledger\n'
     if baseline_accepted:
-        ledger = ledger.replace(register_marker, register_marker + '| 1 | hirmos continue | ACCEPTANCE_ONLY | BASELINE_ACCEPTED | BASELINE_ACCEPTED | SESSION_SCOPE.md SESSION_LEDGER.md | fixture | PASS | hirmos continue |\n', 1)
-        ledger = ledger.replace(gate_marker, '| BASELINE_ACCEPTED_OR_AMENDED | material project/source edits | PASS | user continuation + `SESSION_SCOPE.md` status | Continuation Pass Register | implementation readiness or IU planning |')
-    if iu_authorized:
-        ledger += '\nIU_EXECUTION_AUTHORIZED: PASS\n'
-    if material_edit:
-        ledger += '\n## Material Edit Start Record\n\n- Material project/source edits: YES\n- Material project-file edits: YES\n- Files/areas about to be edited: fixture source files\n- Active gate validator result: PASS\n'
-    (root / 'session' / 'SESSION_LEDGER.md').write_text(ledger)
+        ledger += """
+## Continuation Pass Register
+| Pass | Command | Pass type | Scope effect | Scope impact | Artifacts updated | Evidence pointer | Result | Next command |
+|---:|---|---|---|---|---|---|---|---|
+| 1 | hirmos continue | ACCEPTANCE_ONLY | BASELINE_ACCEPTED | BASELINE_ACCEPTED | SESSION_SCOPE.md SESSION_LEDGER.md | user baseline acceptance | PASS | hirmos continue |
 
+## Start / Baseline Pre-Edit Gate
+| Gate | Required before | Status | Authority source | Evidence pointer | Next allowed transition |
+|---|---|---|---|---|---|
+| PRE_MATERIAL_EDIT_GATE | first material edit | PASS | accepted baseline and command state | Pre-Material-Edit Ledger Row | material implementation |
 
-def run_validator(root: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, str(root / 'tools/validate.py')], cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+## Pre-Material-Edit Ledger Row
+- Timestamp: 2026-07-06T00:00:01Z
+- Session: 2026-07-06-001, pass 1.
+- Source authority: accepted baseline in `SESSION_SCOPE.md`.
+- Authorization decision: LIGHTWEIGHT_NO_IU
+- Material implementation started: NO
+- First material-edit command/event: NOT_STARTED
+- Retrospective checkpoint or IU expansion: NO
+"""
+    ledger += """
+## Material Edit Start Record
+- Timestamp: 2026-07-06T00:00:02Z
+- Pass 1
+- Material project/source edits: YES
+- Material project-file edits: YES
+- Files/areas about to be edited: fixture source files
+- Active gate validator result: PASS
+"""
+    (root / 'session/SESSION_LEDGER.md').write_text(ledger)
+    from _fixture_support import write_empty_unresolved_review_fixture
+    write_empty_unresolved_review_fixture(root)
 
 
 def test_material_edit_before_baseline_acceptance_fails() -> None:
-    root = make_copy()
-    try:
-        write_scope(root, accepted=False)
-        write_ledger(root, baseline_accepted=False, material_edit=True)
-        result = run_validator(root)
-        assert result.returncode != 0, result.stdout
-        assert 'PROD-L8.32Z material edit before accepted baseline authority' in result.stdout
-    finally:
-        shutil.rmtree(root.parent, ignore_errors=True)
+    with clean_session_fixture('hirmos-l832z-') as root:
+        write_active_state(root, '2026-07-06-001', timestamp='2026-07-06T00:00:00Z',
+                           stage='implementation_readiness', continuation_pass=0)
+        write_scope(root, accepted=False,
+                    no_iu_rationale='Anticipated single bounded fixture edit with one validator check.')
+        write_material_edit(root, baseline_accepted=False)
+        assert_rejected(run_validator(root), 'PROD-L8.32Z FACT: material edit before accepted baseline authority in session: SESSION_SCOPE.md requires one accepted/amended Scope status and one affirmative Baseline acceptance authority recorded field')
 
 
 def test_material_edit_after_baseline_acceptance_without_iu_passes() -> None:
-    root = make_copy()
-    try:
-        write_state(root, status='active', lifecycle_stage='implementation', continuation_pass=1)
-        write_scope(root, accepted=True, iu_required=False)
-        write_ledger(root, baseline_accepted=True, material_edit=True)
+    with clean_session_fixture('hirmos-l832z-') as root:
+        write_active_state(root, '2026-07-06-001', timestamp='2026-07-06T00:00:00Z',
+                           stage='implementation', continuation_pass=1)
+        write_scope(root, accepted=True,
+                    no_iu_rationale='A single bounded fixture edit with one validator check.')
+        write_material_edit(root, baseline_accepted=True)
         result = run_validator(root)
         assert result.returncode == 0, result.stdout
-    finally:
-        shutil.rmtree(root.parent, ignore_errors=True)
+
+
+@contextmanager
+def split_pass_edit_fixture():
+    with clean_session_fixture('hirmos-l832z-split-pass-') as root:
+        write_active_state(root, '2026-07-06-001', timestamp='2026-07-06T00:00:00Z',
+                           stage='implementation', continuation_pass=2)
+        write_scope(root, accepted=True, no_iu_rationale='A single bounded fixture edit.')
+        replace_text(root / 'session/SESSION_SCOPE.md', 'Baseline acceptance authority recorded: YES',
+                     'Baseline acceptance authority recorded: YES, Continue Pass 1')
+        write_material_edit(root, baseline_accepted=True)
+        ledger = root / 'session/SESSION_LEDGER.md'
+        replace_text(
+            ledger, '\n## Start / Baseline Pre-Edit Gate',
+            '| 2 | hirmos continue | INITIAL_IMPLEMENTATION | NO_SCOPE_CHANGE | NO_SCOPE_CHANGE | '
+            'SESSION_LEDGER.md | scoped fixture edit | PASS | hirmos continue |\n'
+            '\n## Start / Baseline Pre-Edit Gate',
+        )
+        replace_text(ledger, 'Session: 2026-07-06-001, pass 1.', 'Session: 2026-07-06-001, pass 2.')
+        replace_text(ledger, '- Pass 1\n', '- Pass 2\n')
+        yield root
+
+
+def test_lightweight_edit_after_earlier_baseline_acceptance_passes() -> None:
+    with split_pass_edit_fixture() as root:
+        result = run_validator(root)
+        assert result.returncode == 0, result.stdout
+
+
+def test_lightweight_edit_after_explicit_baseline_refusal_fails() -> None:
+    for refusal in ('DECLINED', 'REJECTED', 'DENIED'):
+        with split_pass_edit_fixture() as root:
+            replace_text(root / 'session/SESSION_LEDGER.md', '| user baseline acceptance | PASS |',
+                         f'| user baseline acceptance | {refusal} |')
+            assert_rejected(
+                run_validator(root),
+                'session/SESSION_LEDGER.md PRE_MATERIAL_EDIT_GATE (engineering review required): '
+                f'Continuation Pass Register baseline acceptance pass 1 Result {refusal} '
+                'contradicts pre-edit authorization for Continue pass 2',
+            )
 
 
 def test_iu_mode_still_requires_iu_execution_authorized() -> None:
-    root = make_copy()
-    try:
-        write_state(root, status='active', lifecycle_stage='implementation', continuation_pass=1)
-        write_scope(root, accepted=True, iu_required=True)
-        write_ledger(root, baseline_accepted=True, material_edit=True, iu_authorized=False)
+    with clean_session_fixture('hirmos-l832z-') as root:
+        write_unauthorized_iu_edit(root)
+        assert_rejected(run_validator(root), 'PROD-L8.32Z IU-mode material edit before IU_EXECUTION_AUTHORIZED in session')
+
+
+@contextmanager
+def explicit_baseline_fixture():
+    with split_pass_edit_fixture() as root:
+        # Actual shipped baseline gate row/column shape, populated prospectively.
+        template = Path(__file__).resolve().parents[1] / 'core/templates/session/SESSION_LEDGER.md'
+        row = next(line for line in template.read_text().splitlines() if line.startswith('| BASELINE_ACCEPTED_OR_AMENDED |'))
+        cells = row.split('|')
+        cells[3] = ' PASS '
+        cells[4] = ' SESSION_SCOPE.md accepted baseline '
+        cells[5] = ' Continue Pass 1 user acceptance '
+        cells[6] = ' implementation '
+        ledger = root / 'session/SESSION_LEDGER.md'
+        replace_text(ledger, '| PRE_MATERIAL_EDIT_GATE |', '|'.join(cells)+'\n| PRE_MATERIAL_EDIT_GATE |')
+        yield root
+
+
+def test_actual_baseline_gate_passes_and_contradictions_fail() -> None:
+    for mutation in ('valid', 'blocked', 'unfilled', 'duplicate', 'detached', 'missing evidence', 'later citation'):
+        with explicit_baseline_fixture() as root:
+            ledger = root / 'session/SESSION_LEDGER.md'
+            text = ledger.read_text()
+            row = next(line for line in text.splitlines() if line.startswith('| BASELINE_ACCEPTED_OR_AMENDED |'))
+            if mutation == 'blocked': text = text.replace(row, row.replace('| PASS |', '| BLOCKED |'))
+            elif mutation == 'unfilled': text = text.replace(row, row.replace('| PASS |', '| PENDING / PASS / BLOCKED / NOT_APPLICABLE |'))
+            elif mutation == 'duplicate': text = text.replace(row, row+'\n'+row.replace('| PASS |', '| BLOCKED |'))
+            elif mutation == 'detached': text = text.replace(row, row+'\n\n'+row.replace('| PASS |', '| BLOCKED |'))
+            elif mutation == 'missing evidence': text = text.replace('Continue Pass 1 user acceptance', '<evidence>')
+            elif mutation == 'later citation': text = text.replace('Continue Pass 1 user acceptance', 'Continue Pass 7 user acceptance')
+            ledger.write_text(text)
+            result = run_validator(root)
+            if mutation == 'valid': assert result.returncode == 0, result.stdout
+            else: assert result.returncode == 1 and 'FAIL: PROD-L8.32Z FACT: material edit before accepted baseline authority' in result.stdout, result.stdout
+
+
+def test_actual_scope_decision_not_choice_list_or_unrelated_example() -> None:
+    for value in ('YES / NO / PENDING', 'NO', 'YES, Continue Pass 7'):
+        with explicit_baseline_fixture() as root:
+            replace_text(root / 'session/SESSION_SCOPE.md', 'YES, Continue Pass 1', value)
+            result = run_validator(root)
+            assert result.returncode == 1 and 'FAIL: PROD-L8.32Z FACT: material edit before accepted baseline authority' in result.stdout, result.stdout
+    with explicit_baseline_fixture() as root:
+        replace_text(root / 'session/SESSION_SCOPE.md', '- Scope status: ACCEPTED', '```text\n- Scope status: ACCEPTED\n```')
         result = run_validator(root)
-        assert result.returncode != 0, result.stdout
-        assert 'PROD-L8.32Z IU-mode material edit before IU_EXECUTION_AUTHORIZED' in result.stdout
-    finally:
-        shutil.rmtree(root.parent, ignore_errors=True)
+        assert result.returncode == 1 and 'FAIL: PROD-L8.32Z FACT: material edit before accepted baseline authority' in result.stdout, result.stdout
+
+
+def test_later_initial_implementation_does_not_replace_earlier_acceptance() -> None:
+    with explicit_baseline_fixture() as root:
+        replace_text(root / 'session/SESSION_LEDGER.md', '| 1 | hirmos continue | ACCEPTANCE_ONLY', '| 1 | hirmos continue | VALIDATION_ONLY')
+        result = run_validator(root)
+        assert result.returncode == 1 and 'lacks a typed applicable baseline acceptance decision' in result.stdout, result.stdout
 
 
 if __name__ == '__main__':
-    tests = [
-        test_material_edit_before_baseline_acceptance_fails,
-        test_material_edit_after_baseline_acceptance_without_iu_passes,
-        test_iu_mode_still_requires_iu_execution_authorized,
-    ]
-    failures = 0
-    for test in tests:
-        try:
-            test()
-            print(f'PASS: {test.__name__}')
-        except Exception as exc:
-            failures += 1
-            print(f'FAIL: {test.__name__}: {exc}')
-    if failures:
-        sys.exit(1)
-    print(f'PASS: PROD-L8.32Z focused fixtures ({len(tests)}/{len(tests)})')
+    raise SystemExit(run_cases(globals(), 'PROD-L8.32Z focused fixtures'))

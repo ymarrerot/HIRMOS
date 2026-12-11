@@ -17,6 +17,10 @@ Terminal states: Needs User Decision / IU Plan Review / IU Execution Authorized 
 
 Read this command file first, apply its gate checklist exactly, and read deeper protocols only when this command file names a gate requiring deeper detail, validation fails, or active artifacts contradict each other. Do not route through the removed runtime packet wrapper layer.
 
+Before recording implementation completion, use the proposed-completion check in `VALIDATION_AND_EVIDENCE.md`. Record the actual successful result for that candidate before surfacing completion.
+
+If a validation or local command-construction defect occurs, apply the bounded representation recovery rule in `_hirmos/core/protocol/VALIDATION_AND_EVIDENCE.md` before affected advancement. A genuine or uncertain FACT failure remains governed; an existing hold is not automatically reopened.
+
 ## Runtime gate checklist
 - Governance posture check: HIRMOS is active governance; Do not patch first and reconstruct artifacts after the fact.
 - Command-state gate: status is active, `hirmos continue` is legal, and required active-session artifacts exist.
@@ -34,6 +38,8 @@ Read this command file first, apply its gate checklist exactly, and read deeper 
 - Delivery Status Continuation Guard: route back to delivery status reconciliation when delivery status conflicts exist.
 
 ## Baseline and implementation boundary
+Before publishing a newly drafted focus-appropriate baseline or recovering an outstanding required baseline challenge, apply the existing `technical-review` declaration and [Capability Collaboration protocol](../protocol/CAPABILITY_COLLABORATION.md) at the actual baseline milestone. Do not initiate a new baseline review on unrelated continuation passes. Resolve required holds before claiming readiness.
+
 - PROD-L8.32Z Baseline Acceptance Gate: baseline acceptance or amendment must be recorded before material project/source edits. If the user says `hirmos continue` from a baseline checkpoint, classify the pass first and update `SESSION_LEDGER.md`; if authority changes, append the `SESSION_SCOPE.md` authority delta before edits.
 - Accepted baseline authority is necessary but not always sufficient for implementation. When IU mode is required or planned, baseline acceptance authorizes IU planning/materialization only and does not authorize material project/source edits.
 - If IU mode is not required, implementation may begin only after accepted baseline authority is recorded, the ledger pre-edit gate is PASS, and the current command state allows implementation.
@@ -49,6 +55,8 @@ When the user requests implementation units and no accepted IU plan exists, `hir
 If implementation units are not required, record a concise no-IU rationale in the existing session governance artifacts before implementation begins. Never create IU files after material implementation to show compliance.
 
 ## IU Planning / IU Execution boundary
+Before publishing the validated complete unaccepted IU Plan, or recovering its outstanding required consultation, apply the `implementation-unit-planning` declaration at `iu_plan_ready` under the [Capability Collaboration protocol](../protocol/CAPABILITY_COLLABORATION.md). No consultation creates execution authority; reconcile applicable findings and validate any lawful revisions before the existing pause.
+
 - PROD-L8.32I IU Planning Boundary Restoration: when the current pause is a session baseline and IU mode is required/planned, `hirmos continue "Accept session baseline"` authorizes IU planning only. It must create or verify full `implementation-units/IU-xx.md` files, update `SESSION_LEDGER.md` with `IU_PLANNING_COMPLETE`, run active generated-artifact validation, and pause for IU plan review. It must not edit project files or execute IUs in the same continuation.
 - IU execution may begin only after a later explicit continuation such as `hirmos continue "Accept IU plan and begin IU execution"` records `IU_EXECUTION_AUTHORIZED` in `SESSION_LEDGER.md`.
 - If the user asks to accept the session baseline and implement in one message, split the work: perform IU planning/materialization first, surface the IU-plan pause, and do not perform material project-file edits until IU execution is separately authorized.
@@ -93,6 +101,10 @@ Do not expand delivery scope silently. If the user request changes authority, ro
 
 For every `hirmos continue`, classify the pass as `ACCEPTANCE_ONLY`, `INITIAL_IMPLEMENTATION`, `SCOPE_AMENDMENT`, `CORRECTIVE_PASS`, `VALIDATION_ONLY`, `ROUTE_BACK`, `IU_EXECUTION_AUTHORIZATION`, `CLOSE_PREPARATION`, or `BLOCKED` before acting. Same-scope corrections require a ledger pass record and affected IU/evidence updates. New or changed acceptance criteria, IU objectives, scope promises, exclusions, validation requirements, or close-satisfaction criteria require both a ledger pass record and an append-only `SESSION_SCOPE.md` authority delta before project-file edits continue.
 
+
+Before publishing a governed pause, apply the mandatory template conformance rule in `_hirmos/core/protocol/GOVERNED_CHECKPOINTS.md`; do not replace the prescribed checkpoint with a shorter summary.
+
+A requested change to an unaccepted delivery roadmap/baseline is Design revision, not acceptance. Apply `_hirmos/core/protocol/DELIVERY_GOVERNANCE.md`; only the selected delivery can become accepted at its applicable baseline.
 
 ## Artifact synchronization rule
 

@@ -106,7 +106,7 @@ Every material unresolved item must preserve:
 - disposition history;
 - revalidation point.
 
-For dense or important items, use detail blocks in `_hirmos/session/unresolved-items.md`; do not rely only on summary tables.
+For every material item, use detail blocks in `_hirmos/session/unresolved-items.md`; do not rely only on summary tables. Keep current status in the inventory, with the explicit detail status reference. Derive current counts; preserve independent producer, disposition and boundary review evidence. Keep the complete Current Checkpoint Feed for user disclosure.
 
 ## Central inventory
 
@@ -119,9 +119,7 @@ That artifact preserves:
 - Inventory Summary;
 - Required Item Detail Blocks;
 - reconciliation and classification;
-- active gated items;
-- active non-gating items;
-- technical-review items;
+- current gated, non-gating and technical-review views derived from the inventory and details;
 - current checkpoint feed;
 - disposition and carry-forward history.
 

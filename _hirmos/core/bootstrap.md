@@ -64,7 +64,7 @@ Required preflight checks:
 
 - `_hirmos/AGENTS.md` exists and has been followed for the current agent/context;
 - `_hirmos/hirmos.config.json` exists;
-- required core authority/protocol files from bootstrap Step 2 exist;
+- the explicit required list in Step 2 exists (only its first fenced list, not the later adaptive list or other example paths);
 - the requested command spec exists under `_hirmos/core/commands/<command>.md`;
 - integration registry/templates exist when the current tool integration depends on `_hirmos/integrations/agent-tools/registry.json`;
 - fallback bootstrap through `_hirmos/AGENTS.md` is explicitly recorded when an optional integration surface is missing but the command can proceed safely.
@@ -74,6 +74,10 @@ Classify preflight result as:
 - `PRECHECK_PASS` — required runtime surface exists;
 - `PRECHECK_WARNING` — a non-required integration/setup surface is missing, but fallback bootstrap is sufficient for the requested command;
 - `PRECHECK_BLOCKER` — a required command, core, session, or integration surface is missing or contradictory.
+
+Use direct file inspection and ordinary local commands; do not generate a script by extracting every path-like string in this document. For required validation use the installed validator and the actual compatible interpreter available in the current tool environment, not an assumed host-specific path. Reuse the observed compatible executable for later checks in the same environment; apply the invocation/evidence rule in `VALIDATION_AND_EVIDENCE.md`. A malformed invocation or interpreter failure before validation is NOT_RUN for the intended check. Apply the bounded recovery rule in `VALIDATION_AND_EVIDENCE.md` if necessary; do not skip a required read or fabricate a preflight result.
+
+For `hirmos start`, check stale active-session files and run any full idle-state validation before creating the fresh bootstrap report. After report creation, use the command-state gate (the current report is not stale) and validate the active state only after the actual transition. Never skip the stale-artifact check.
 
 Preflight results must be recorded in the bootstrap report or `SESSION_LEDGER.md` before command execution. If preflight is a blocker, stop before lifecycle work and recommend exactly one governed recovery action.
 
@@ -397,7 +401,7 @@ During bootstrap, remember these firm evidence and readiness rules:
 
 Answer every question in the bootstrap report. This is an open-book quiz. Do not answer from memory. Do not recover the answers from prior sessions. Answer the complete bootstrap quiz again in every session from durable sources.
 
-Every session bootstrap report must include the complete compact answer set. Archived sessions may be read only as durable source artifacts for project facts, prior accepted outcomes, limitations, evidence posture, or carry-forward obligations; archived bootstrap answers do not satisfy the quiz by reference. Chat memory, compressed chat summaries, prior model memory, unstated recollection, "same as previous session", "see prior session", and "revalidated from archived bootstrap" are invalid.
+Every session bootstrap report must include the complete compact answer set. Each numbered question owns its own Answer, Source, and allowed Answer basis; missing or duplicate fields cannot be satisfied by another question. A reference to prohibited behavior in a restriction or explanation is not itself evidence of using that source. Actual substitute answers and prohibited source citations remain invalid. Archived sessions may be read only as durable source artifacts for project facts, prior accepted outcomes, limitations, evidence posture, or carry-forward obligations; archived bootstrap answers do not satisfy the quiz by reference. Chat memory, compressed chat summaries, prior model memory, unstated recollection, "same as previous session", "see prior session", and "revalidated from archived bootstrap" are invalid.
 
 For each answer, record:
 

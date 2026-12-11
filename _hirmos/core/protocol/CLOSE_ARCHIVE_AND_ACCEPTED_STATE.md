@@ -31,6 +31,8 @@ A normal close is a transaction with seven ordered parts:
 6. **Active-session reset** — reset `_hirmos/session/` to minimal idle scaffolding after archive preservation succeeds.
 7. **Post-close verification** — verify archive path, current-state latest-close metadata, carry-forward active/resolved lifecycle state, idle session state, and no stale active artifacts before surfacing close success.
 
+When staging a transaction, apply the ordered steps to the live project, not only to the staging copy. After accepted-state application, preserve and normalize the live archive, then verify its actual inventory and contents against the validated archive source (including the pre-close and terminal state and manifest). Only successful live verification permits destructive active-session reset. Keep these operations separately checked; never reset the live session first or rely on a planned archive path or staging validator PASS. If archive copy or verification fails, retain the active session artifacts and report Close Blocked; reconcile any partial accepted-state/archive application under existing recovery authority. This is an ordering control, not an atomicity guarantee.
+
 If any required part fails, HIRMOS must stop at `Close Blocked` or use explicit `Abort Closed` when authorized. It must not partially claim normal close success.
 
 ## Required close authorities
@@ -72,6 +74,20 @@ User approval for deferral must be explicit when the item materially affects acc
 `CARRY_FORWARD.md` is the single accepted-state authority for active and resolved carry-forward lifecycle. Close-time archives remain historical snapshots; post-close carry-forward resolution must not rewrite them. Later resolution is governed through the existing `hirmos start` → `hirmos continue` → `hirmos close` flow as an accepted-state maintenance session.
 
 Close must create active carry-forward rows with global `CF-YYYYMMDD-NNN` IDs and separate source pointers (`source_session`, `source_local_id`, `source_ref`). Bare local IDs such as `CF-01` are valid only as source-local pointers.
+
+### Carry-Forward Lifecycle Rule
+
+The Active Carry-Forward Register owns unresolved approved deferrals; the Resolved Carry-Forward Register preserves resolution provenance. Only items with close-time disposition `APPROVED_CARRY_FORWARD` may appear in Active. Auto-resolved, user-resolved, blocked and obsolete candidates remain in their closing session history instead. An empty register explicitly records `none`.
+
+Every active row must include its global CF ID, owner, future-session instruction, evidence needed, source session, source local ID where present, source ref and Approval / deferral source, with actual status. The source ref is `<source_session>:<source_local_id>` or a source archive path when no local ID exists. Each active item requires an explicit approval/deferral source: direct user response approving deferral, an accepted partial-close decision naming the item, or an accepted baseline clause explicitly permitting deferral. A template or example of an approval source is not approval.
+
+### Removal / Resolution Concordance Rule
+
+Move a resolved item from Active to Resolved in the same governed accepted-state maintenance transaction, retaining its global ID, source ref, resolution basis, evidence posture, date, authority and current-state update pointer. A claim of user-environment or production-readiness verification for a carry-forward item is not valid without the matching resolution basis and evidence. Refresh current-state navigation; never rewrite historical archives to show later resolution.
+
+### Accepted-State Maintenance Flow
+
+Use the existing `hirmos start`, `hirmos continue`, `hirmos close` flow for narrow carry-forward resolution. It may change the carry-forward and current-state records plus its session governance/evidence, not product/source files, delivery/phase authority or historical archives unless separately scoped and authorized. This does not create a new command or an additional artifact.
 
 Before close success, output a Carry-Forward Attention block that either lists every approved carry-forward item and future resolution instruction or states that no active carry-forward remains.
 
@@ -215,6 +231,8 @@ HIRMOS must enforce these rules:
 
 Firm rule: archive only after the change is complete and state is consistent. A chat statement that close succeeded is not close evidence.
 
+Finalize staged transaction header/current status, archive manifest description and derived navigation pointers in the disposable/unpublished close candidate before publishing the archive. Preserve pre-close facts and the earlier validation input; verify the final normalized candidate and its applicable prearchive/terminal concordance, rerunning the affected check when the candidate changes. This is transaction construction, not permission to edit an already published archive, repair missing prospective authority, rewrite review/evidence or change a sealed contract. Once published, historical records remain immutable; reconcile later findings through current authority and corrective notes.
+
 ### Required archive-state fields
 
 `SESSION_LEDGER.md` archive controls must record:
@@ -260,7 +278,7 @@ Before normal close, HIRMOS must verify accepted-state artifact invariants and c
 
 Required checks:
 
-1. `CURRENT_SYSTEM_STATE.md`, latest-close metadata, and `CARRY_FORWARD.md` preserve their accepted-state invariant blocks; conditional `DECISION_LOG.md` does so when active.
+1. `CURRENT_SYSTEM_STATE.md`, latest-close metadata, and `CARRY_FORWARD.md` uphold the Accepted-State Artifact Invariants in `CURRENT_SYSTEM_STATE.md` protocol; conditional `DECISION_LOG.md` does so when active. Actual record values and source concordance, not copied instructional blocks, establish this control.
 2. `CURRENT_SYSTEM_STATE.md` latest-close metadata remains navigation/latest-close metadata and does not replace `CURRENT_SYSTEM_STATE.md`.
 3. Runtime posture fields use only canonical posture values.
 4. Evidence/status fields use only canonical evidence values.
@@ -321,7 +339,7 @@ Any noncanonical value found in a structured evidence/status/posture field must 
 
 ### Close-time invariant preservation
 
-Accepted-state invariant blocks are preserved system content. Update System State may update values around them, but must not delete, rename, or weaken them. If an accepted-state artifact loses its invariant block or required invariant phrase, close is blocked and the artifact must be restored before archive success is claimed.
+Accepted-state invariants are framework-owned requirements. Update System State preserves the project facts, accepted outcomes, authority, evidence and traceability that satisfy them. Mutable records may omit or rephrase instructional blocks; the absence of copied framework wording is not a close blocker. Missing or contradictory required engineering facts, unsupported claims and failed actual controls still block close.
 
 Firm rule: close does not get a compliance grace period. Missing evidence artifacts, failed validation, lost accepted-state invariants, noncanonical structured values, or dirty package claims make the correct result `Close Blocked`, not `Closed with caveats`.
 
@@ -457,6 +475,10 @@ Ownership model:
 - `_hirmos/system/delivery/<delivery-id>/unresolved-items.md` owns live delivery-level unresolved items only.
 - `CURRENT_SYSTEM_STATE.md` owns accepted-state navigation and compact current evidence posture only.
 - `ARCHIVE_MANIFEST.md` owns archive completeness and reset concordance only.
+
+At delivery close, use the existing Delivery Baseline Disposition rows as the current per-item disposition owner (preserve earlier decisions in their session history), with the existing evidence/pointer and authority-reflection fields. Reconcile the Current Checkpoint Feed and required Phase / Session Inheritance rows against those dispositions. The live-only close classifications in the delivery unresolved register are recorded item results, not words to copy from its instructions. An accepted/reconciled, superseded or not-applicable item must no longer be represented as a live unresolved obligation. A truthful nonterminal PARTIAL delivery outcome may retain a specifically recorded BLOCKING item for the unaccepted work; BLOCKING cannot support a terminal closed/accepted verdict. A blocked or rejected outcome does not grant acceptance. A phase acceptance or delivery baseline acceptance alone is not delivery closure.
+
+For CARRY_FORWARD, identify the existing global CF ID in the item's disposition or evidence pointer and reconcile the actual durable target in CARRY_FORWARD.md with its closing session's Close-Time Carry-Forward Candidate Review. The candidate identifies the delivery register and item, or the bound inherited local item with recorded approved disposition. The existing source-session/local-ID or source-archive reference, item-specific approval and evidence pointer must agree. Newly approved deferrals require an active durable target; later resolution preserves the original source and global ID in the resolved register. Do not use an instruction, unrelated item, pending inheritance, or the presence of a carry-forward word as approval. This does not create another register or checkpoint. Mechanical checks establish recorded concordance, not authenticity or semantic sufficiency of a decision.
 
 Close must not duplicate full evidence tables across all of those surfaces. It must update compact status/pointer rows and archive/evidence source pointers.
 

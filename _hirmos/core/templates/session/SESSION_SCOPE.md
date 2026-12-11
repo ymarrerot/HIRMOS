@@ -170,10 +170,9 @@ HIRMOS does not impose a universal coverage percentage. Existing valid behaviora
 
 ### Active Durable Phase Adoption
 
-Does `SESSION_SCOPE.md` adopt exactly one active durable `PHASE-xx.md`? YES | NO | NOT_APPLICABLE
+Does `SESSION_SCOPE.md` adopt exactly one active durable `PHASE-xx.md`?
 
-
-Required only when this session narrows an active durable phase.
+- Adoption status: ADOPTED | NOT_APPLICABLE | BLOCKED
 
 - Delivery ID:
 - Phase ID:
@@ -196,7 +195,7 @@ Required only when this session narrows an active durable phase.
 
 Does this session cover the intended phase slice honestly?
 
-- Answer: YES | NO | PARTIAL | NOT_APPLICABLE
+- Phase adoption coverage result: YES | NO | PARTIAL | NOT_APPLICABLE
 - Evidence:
 - Gaps:
 
@@ -267,7 +266,7 @@ After acceptance/amendment:
 
 Do instantiated implementation units collectively cover 100% of accepted `SESSION_SCOPE.md` implementation scope?
 
-- Answer: YES | NO | PARTIAL | NOT_APPLICABLE
+- Coverage result: YES | NO | PARTIAL | NOT_APPLICABLE
 - Evidence pointer: `_hirmos/session/SESSION_LEDGER.md` IU Set Coverage Map and `_hirmos/session/implementation-units/IU-*.md`
 - Gaps:
 - Deferred items:
@@ -353,7 +352,7 @@ This section must be completed before any `hirmos close` success claim.
 
 Does the actual completed work satisfy 100% of `SESSION_SCOPE.md`?
 
-- Answer: YES | NO | PARTIAL
+- Satisfaction result: YES | NO | PARTIAL
 - Evidence:
 - Gaps:
 - User-visible caveats:
@@ -361,6 +360,23 @@ Does the actual completed work satisfy 100% of `SESSION_SCOPE.md`?
 - Carry-forward candidate review completed: YES / NO
 - Approved carry-forward required after triage: YES / NO
 - Fail-closed result: PASS | FAIL
+
+### Phase Progress / Carry-Forward Review
+
+Only when a phase is adopted and this boundary requires phase progress/acceptance review. Review the actual phase progress and exit criteria, reconciled adopted scope, and any real carry-forward obligations. Point to the owning PHASE-xx.md, unresolved register and evidence; do not duplicate the inventory or mark future unrelated work accepted.
+
+- Phase progress pointer index reviewed:
+- Carry-forward obligations / evidence pointer:
+
+### Phase Acceptance Review
+
+Only when phase acceptance is applicable; keep the heading exactly when recording the review. Before proposing acceptance, record actual scope satisfaction, evidence, applicable phase-type gate and any remaining/deferred work. Do not present a proposed outcome as published close.
+
+- Phase acceptance verdict: <actual ACCEPTED / PARTIAL / BLOCKED / DEFERRED outcome>
+- Evidence: <owning Phase Acceptance Evidence Gate, actual reviewed result, relevant user decision, and close evidence pointers>
+- Remaining adopted work / disposition:
+
+Use `PHASE-xx.md` as the owner of Greenfield/Brownfield/Mixed Acceptance Evidence. Reference that evidence here; do not re-author a second proof inventory. `ACCEPTED` requires actual complete applicable evidence and reconciled scope; no placeholder or future user decision counts as acceptance.
 
 ### Close verdict
 

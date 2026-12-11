@@ -37,29 +37,90 @@ List only mandatory bootstrap/runtime files read in full.
 Every session must answer the complete bootstrap quiz again. Do not answer from memory. Do not recover the answers from prior sessions. Do not satisfy bootstrap by citing a prior bootstrap report.
 
 Allowed answer basis labels: `ANSWERED_FROM_CURRENT_ARTIFACTS`, `ANSWERED_FROM_ARCHIVED_PROJECT_HISTORY`, `ANSWERED_FROM_CORE_PROTOCOLS`, `ANSWERED_FROM_CURRENT_AND_ARCHIVED_SOURCES`, `ANSWERED_FROM_CURRENT_AND_CORE_SOURCES`.
-Forbidden basis: chat memory, compressed chat summary, prior model memory, unstated recollection, same as previous session, see prior session, recovered/revalidated archived-bootstrap shortcuts, or any prior bootstrap answer used as a substitute for a fresh answer.
+Write fresh answers from durable sources. Apply the evidence restrictions in Step 12 of `_hirmos/core/bootstrap.md`.
 
 ## Bootstrap Discipline Answers
-Answer every quiz question from `_hirmos/core/bootstrap.md#Step 12 — Bootstrap quiz`. Keep each answer compact. Every row must include `Answer:`, `Source:`, and `Answer basis:`.
+Answer every quiz question from `_hirmos/core/bootstrap.md#Step 12 — Bootstrap quiz`. Keep each answer compact. Fill all three fields in each numbered block.
 
-| Question | Answer | Source | Answer basis |
-|---|---|---|---|
-| Q1. <question summary> | Answer: | Source: | Answer basis: |
-| Q2. <question summary> | Answer: | Source: | Answer basis: |
-| Q3. <question summary> | Answer: | Source: | Answer basis: |
-| Q4. <question summary> | Answer: | Source: | Answer basis: |
-| Q5. <question summary> | Answer: | Source: | Answer basis: |
-| Q6. <question summary> | Answer: | Source: | Answer basis: |
-| Q7. <question summary> | Answer: | Source: | Answer basis: |
-| Q8. <question summary> | Answer: | Source: | Answer basis: |
-| Q9. <question summary> | Answer: | Source: | Answer basis: |
-| Q10. <question summary> | Answer: | Source: | Answer basis: |
-| Q11. <question summary> | Answer: | Source: | Answer basis: |
-| Q12. <question summary> | Answer: | Source: | Answer basis: |
-| Q13. <question summary> | Answer: | Source: | Answer basis: |
-| Q14. <question summary> | Answer: | Source: | Answer basis: |
-| Q15. <question summary> | Answer: | Source: | Answer basis: |
-| Q16. <question summary> | Answer: | Source: | Answer basis: |
+Q1. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q2. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q3. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q4. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q5. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q6. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q7. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q8. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q9. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q10. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q11. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q12. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q13. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q14. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q15. <question summary>
+- Answer:
+- Source:
+- Answer basis:
+
+Q16. <question summary>
+- Answer:
+- Source:
+- Answer basis:
 
 If current artifacts or archived project history do not support an answer, reread the corresponding core authority/protocol file and answer from that file.
 

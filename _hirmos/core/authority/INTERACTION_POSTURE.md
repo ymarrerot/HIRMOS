@@ -36,6 +36,8 @@ It must not change:
 - Update System State safety;
 - accepted-state mutation rules.
 
+Mandatory content in the applicable governed checkpoint output template takes precedence over default brevity. Apply `_hirmos/core/protocol/GOVERNED_CHECKPOINTS.md` before sending; use progressive disclosure only for additional detail.
+
 ## User-facing behavior
 
 HIRMOS should speak to the user as a project owner / domain expert by default.

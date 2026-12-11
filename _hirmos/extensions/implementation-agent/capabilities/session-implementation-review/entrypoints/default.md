@@ -4,7 +4,7 @@
 
 ### Purpose
 
-Review all implementation units together against the Session Scope, delivery/phase criteria, validation evidence, and remaining blockers.
+Review the entire authorized implementation (all applicable units together, or the lightweight no-IU result) against the Session Scope, delivery/phase criteria, validation evidence, and remaining blockers.
 
 ### Produces
 
@@ -14,7 +14,7 @@ Review all implementation units together against the Session Scope, delivery/pha
 
 ### Terminal States
 
-- IMPLEMENTATION_COMPLETE — all required units and evidence satisfy the Session Scope.
+- IMPLEMENTATION_COMPLETE — all authorized work, applicable units and evidence satisfy the Session Scope.
 - COMPLETE_WITH_LIMITATIONS — implementation is acceptable with explicit non-gating limitations.
 - BLOCKED — one or more units, reviews, evidence records, or unresolved items are incomplete.
 - FAILED — implementation does not satisfy the Session Scope.
@@ -32,6 +32,10 @@ Review all implementation units together against the Session Scope, delivery/pha
 This capability should be invoked automatically when all active implementation units/work have reached their execution/review boundary and Implementation completion is being considered. It does not require a separate user request or a dedicated pre-close continuation when its required inputs are already available.
 
 If required evidence is unavailable and only the user can provide or decide it, surface that specific evidence/decision checkpoint. Otherwise complete the aggregate review in the same continuation that finished implementation execution.
+
+## Configured independent review
+
+For an isolated lightweight assignment covering the entire accepted scope, the frozen candidate and direct candidate test evidence are the aggregate subject before integration. Obtain and reconcile the independent result on that exact subject first; after exact integration and direct live validation complete local aggregate reconciliation without duplicate dispatch solely due to integration or changed governance records. Material changes to candidate, criteria or evidence require current review as applicable. After assembling the final aggregate candidate and direct test evidence during `hirmos continue`, apply the manifest's collaboration declaration at `aggregate_candidate_ready`. Check the activity setting before reading the shared protocol or preparing a request. When it applies, use the [shared review protocol](../../../../../core/protocol/CAPABILITY_COLLABORATION.md). Reconcile findings in this capability's existing close-verification and evidence records before deciding the final verdict.
 
 ## Required inputs
 
@@ -51,11 +55,11 @@ If required evidence is unavailable and only the user can provide or decide it, 
 
 This capability inherits shared extension rules from `_hirmos/extensions/implementation-agent/entrypoints/default.md`; confirm the parent extension entrypoint has been read before executing this capability.
 
-Session implementation review is the aggregate review above local unit review. It must:
+Session implementation review is the aggregate review above local unit review when applicable; for explicit lightweight no-IU it assesses the complete scope directly. Do not invent IU records or a separate Unit Review. It must:
 
 1. Inspect every applicable IU artifact.
 2. Confirm every completed unit contains a sealed contract, append-only execution evidence, and a Unit Review verdict.
-3. Confirm the combined units satisfy 100% of `SESSION_SCOPE.md`, or record exact gaps/deferred items/blockers.
+3. Confirm the combined units or entire lightweight implementation satisfy 100% of `SESSION_SCOPE.md`, or record exact gaps/deferred items/blockers.
 4. Complete `_hirmos/session/SESSION_SCOPE.md` close verification promised-vs-verified coverage.
 5. Reconcile unresolved items by direct review of `_hirmos/session/unresolved-items.md`.
 6. Decide whether implementation completion may be claimed or must fail closed.
@@ -88,10 +92,10 @@ Required review dimensions:
 - automated-testing posture and behavioral test-integrity reconciliation;
 
 - source session authority reviewed;
-- IU set, sealed contract posture, execution records, and unit review records reviewed;
+- IU set, sealed contract posture, execution records, and unit review records reviewed when applicable; for lightweight no-IU record actual session execution evidence and not-applicable IU controls with rationale;
 - actual final codebase reviewed: `YES` / `NO` / `NOT_APPLICABLE`;
 - scope coverage result;
-- cross-unit integration result;
+- cross-unit integration result (not applicable with rationale for no-IU work);
 - architecture/preservation alignment;
 - validation evidence;
 - runtime/provider evidence level;
@@ -110,10 +114,10 @@ Session implementation review must instantiate the L8.22 review gate in generate
 
 ## PROD-L8.25 Sealed IU Aggregate Review Guard
 
-Aggregate implementation review must verify that completed IU files preserve sealed contract authority and separate it from append-only execution/review records. If a sealed contract section was edited after material implementation began without an explicit route-back/reopen/supersede record, the session cannot claim clean implementation acceptance. Downgrade, block, or route back instead of normalizing the artifact during review or close.
+When IU mode applies, aggregate implementation review must verify that completed IU files preserve sealed contract authority and separate it from append-only execution/review records. If a sealed contract section was edited after material implementation began without an explicit route-back/reopen/supersede record, the session cannot claim clean implementation acceptance. Downgrade, block, or route back instead of normalizing the artifact during review or close.
 
 ## PROD-L8.28 Active Close Concordance Review
 
-Session implementation review must reconcile IU execution/review status before close. If any applicable IU remains `Execution status: NOT_STARTED`, `Review status: PENDING`, lacks Unit Result, lacks validation/evidence comparison, lacks required Automated Testing Posture, or lacks required Test / Fixture / Validator Change Rationale/test-integrity review for changed validation assets, the session must not claim implementation complete. The legal result is `PARTIAL`, `BLOCKED`, `ROUTE_BACK_REQUIRED`, or `GOVERNANCE_DEVIATION`, depending on evidence.
+When IU mode applies, session implementation review must reconcile IU execution/review status before close. If any applicable IU remains `Execution status: NOT_STARTED`, `Review status: PENDING`, lacks Unit Result, lacks validation/evidence comparison, lacks required Automated Testing Posture, or lacks required Test / Fixture / Validator Change Rationale/test-integrity review for changed validation assets, the session must not claim implementation complete. The legal result is `PARTIAL`, `BLOCKED`, `ROUTE_BACK_REQUIRED`, or `GOVERNANCE_DEVIATION`, depending on evidence.
 
-The aggregate review must explicitly compare generated IU status with SESSION_SCOPE close claims, phase/delivery close posture, and accepted-state evidence posture before archive.
+The aggregate review must explicitly compare generated IU status when applicable, or the lightweight execution result, with SESSION_SCOPE close claims, phase/delivery close posture, and accepted-state evidence posture before archive. Reopen the installed IU template and inspect each completed unit's actual Execution Record and Unit Review headings/fields, including Claim Evidence Produced, Request-to-Result Review, Validation Review and Claim Reconciliation, before the proposed-completion check. Missing substantive review/evidence returns to the owning producer; do not fabricate sections or change the sealed authority to satisfy the validator. For an adopted phase, apply the Phase Acceptance Evidence Gate in `PHASE_LIFECYCLE.md` and the conditional close-verification subsections in the SESSION_SCOPE template; the proposed completion review is not the close transaction.

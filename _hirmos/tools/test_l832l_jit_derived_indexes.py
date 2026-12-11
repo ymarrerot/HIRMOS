@@ -3,6 +3,8 @@ from __future__ import annotations
 import json, subprocess, tempfile, shutil
 from pathlib import Path
 
+from _fixture_support import run_cases
+
 HERE = Path(__file__).resolve()
 HIRMOS = HERE.parents[1]
 TOOL = HIRMOS / 'tools' / 'derive_pointer_indexes.py'
@@ -59,15 +61,4 @@ def test_iu_files_are_derived_only_after_materialization() -> None:
         assert data['active_implementation_units'] == ['_hirmos/session/implementation-units/IU-01.md']
 
 if __name__ == '__main__':
-    tests=[test_absent_optional_artifacts_are_reported_without_creation, test_delivery_and_archive_pointers_are_derived_from_filesystem, test_iu_files_are_derived_only_after_materialization]
-    failures=[]
-    for t in tests:
-        try:
-            t()
-            print(f'PASS: {t.__name__}')
-        except Exception as e:
-            failures.append((t.__name__, e))
-            print(f'FAIL: {t.__name__}: {e}')
-    if failures:
-        raise SystemExit(1)
-    print(f'PASS: PROD-L8.32L JIT / derived pointer fixtures — {len(tests)}/{len(tests)}')
+    raise SystemExit(run_cases(globals(), 'PROD-L8.32L JIT / derived pointer fixtures'))

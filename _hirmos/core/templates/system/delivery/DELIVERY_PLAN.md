@@ -57,7 +57,7 @@ Compact delivery-shape and phase-count decision. Do not duplicate delivery scope
 
 ## Delivery Baseline Rule
 
-Before baseline acceptance, delivery entries are candidate/proposed only. Future phases are represented by the phase coverage plan in `DELIVERY_SCOPE.md`; concrete future `PHASE-xx.md` paths must not be referenced unless those files exist. After acceptance, instantiate the next phase/session authority just in time.
+Before baseline acceptance, the selected delivery is candidate/proposed only. Define all justified deliveries for the complete requested outcome, with meaningful preliminary scope files for defined future deliveries; their entries remain planned/proposed, not accepted. Preserve unresolved allocations in the coverage matrix rather than inventing future authority. Future phases are represented by the phase coverage plan in `DELIVERY_SCOPE.md`; concrete future `PHASE-xx.md` paths must not be referenced unless those files exist. After acceptance, instantiate the next phase/session authority just in time.
 
 ## Delivery Index
 
@@ -103,11 +103,15 @@ Navigation metadata only; not implementation authority.
 
 ## Delivery Coverage Matrix
 
-Compact coverage index only. Detailed scope and acceptance live in `DELIVERY_SCOPE.md` and phase/session/IU artifacts.
+Compact project-wide planning coverage index, not a duplicate requirements catalog. Apply the complete requested outcome rule in DELIVERY_GOVERNANCE.md. Use actual source IDs or bounded source groups; include shared constraints and material pending scope decisions. Each group has an explicit disposition and planned destination or unresolved rationale. Use one actual source/group per row, list exact delivery IDs separated by commas or semicolons, and use `none` only for nonallocated scope with actual rationale. Detailed selected-delivery phase coverage and acceptance live in `DELIVERY_SCOPE.md` and phase/session/IU artifacts.
 
-| Delivery / accepted-state need | Delivery scope | Covered by phase(s) | Deferred? | Evidence / rationale |
-|---|---|---|---:|---|
-| | `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md` | none / `PHASE-xx` | NO | |
+| Request source / scope | Delivery ID(s) | Planning disposition | Evidence / rationale and reconsideration boundary |
+|---|---|---|---|
+| | | ALLOCATED / SHARED / CONDITIONAL / DEFERRED / EXCLUDED / UNRESOLVED | |
+
+- Source universe reviewed (actual request, material references and coverage granularity):
+- Project planning coverage assessment (accounted-for scope, gaps, unresolved allocations and limits):
+- Selection rationale and why the next delivery is the best justified first/next boundary:
 
 ## Delivery Status Pointer Index
 

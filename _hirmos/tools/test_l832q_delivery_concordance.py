@@ -8,14 +8,13 @@ machine state explicitly.
 from __future__ import annotations
 
 import shutil
-import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
+from _fixture_support import assert_rejected, run_cases, run_validator
+
 HERE = Path(__file__).resolve().parent
 HIRMOS = HERE.parent
-VALIDATOR = HIRMOS / 'tools' / 'validate.py'
 
 
 def make_copy() -> Path:
@@ -73,10 +72,6 @@ def make_copy() -> Path:
     return dst
 
 
-def run_validator(root: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, str(root / 'tools' / 'validate.py')], cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-
-
 def write_delivery(root: Path, *, active_scope: bool = False, status_log: bool = False, parent_active: bool = False, proposed_rows: bool = False) -> None:
     delivery_root = root / 'system' / 'delivery'
     delivery_root.mkdir(parents=True, exist_ok=True)
@@ -90,6 +85,8 @@ def write_delivery(root: Path, *, active_scope: bool = False, status_log: bool =
     status = 'Status: ACTIVE\n' if active_scope else 'Authority status: BASELINED\n'
     rows = '| FR-001 | Upload | MUST | PHASE-01 | PROPOSED |\n' if proposed_rows else '| FR-001 | Upload | MUST | PHASE-01 |\n'
     header = '| ID | Requirement | Priority | Covered by phase(s) | Status |\n|---|---|---|---|---|\n' if proposed_rows else '| ID | Requirement | Priority | Covered by phase(s) |\n|---|---|---|---|\n'
+    # Explicit reviewed empty register for this synthetic completed delivery.
+    (delivery / 'unresolved-items.md').write_text('# Delivery Unresolved Items\n\n## Current Checkpoint Feed\n\n### Gated delivery items\n\nNone.\n\n### Non-gating delivery assumptions\n\nNone.\n\n### Technical-review delivery items\n\nNone.\n\n## Delivery Baseline Disposition\n\n| Item ID | Classification | Decision / disposition | Reflected in delivery authority? | Evidence / pointer |\n|---|---|---|---|---|\n\n## Phase / Session Inheritance\n\n| Item ID | Affects phase/session | Required inheritance action | Session unresolved item needed? | Status |\n|---|---|---|---|---|\n')
     (delivery / 'DELIVERY_SCOPE.md').write_text(
         f'# Delivery Scope\n\n{status}\n## Scoped Requirements\n\n### Functional requirements\n\n{header}{rows}\n\n## Delivery Close Verification\n\nClose result: ACCEPTED\n'
     )
@@ -118,8 +115,11 @@ def test_delivery_scope_active_conflict_fails() -> None:
     try:
         write_delivery(root, active_scope=True)
         result = run_validator(root)
-        assert result.returncode != 0, result.stdout
-        assert 'PROD-L8.32Q delivery completion conflict' in result.stdout
+        assert_rejected(
+            result,
+            'PROD-L8.32Q delivery completion conflict: system/delivery/menugen-mvp/DELIVERY_SCOPE.md keeps Status: '
+            'ACTIVE while completion is derived elsewhere',
+        )
     finally:
         shutil.rmtree(root.parent, ignore_errors=True)
 
@@ -129,8 +129,10 @@ def test_delivery_status_update_log_fails() -> None:
     try:
         write_delivery(root, status_log=True)
         result = run_validator(root)
-        assert result.returncode != 0, result.stdout
-        assert 'Delivery Status Update Log' in result.stdout
+        assert_rejected(
+            result,
+            'PROD-L8.32Q generated DELIVERY_PLAN.md recreates narrative Delivery Status Update Log',
+        )
     finally:
         shutil.rmtree(root.parent, ignore_errors=True)
 
@@ -142,14 +144,14 @@ def test_pre_close_archive_concordance_label_passes() -> None:
         arch = root / 'system' / 'history' / 'sessions' / 'session-001'
         arch.mkdir(parents=True, exist_ok=True)
         (arch / 'SESSION_STATE.json').write_text('{"status":"archived","created_at":"2026-06-28T00:00:00Z","updated_at":"2026-06-28T00:00:00Z","run_context":{"mode":"fixture"}}\n')
-        (arch / 'PRE_CLOSE_SESSION_STATE.json').write_text('{"status":"active","lifecycle_stage":"implementation_complete"}\n')
+        (arch / 'PRE_CLOSE_SESSION_STATE.json').write_text('{"status":"active","lifecycle_stage":"implementation_complete","continuation_pass":1}\n')
         (arch / 'bootstrap').mkdir(parents=True, exist_ok=True)
         boot = '\n'.join([
             f'Q{i}\nAnswer: fixture answer {i}\nSource: current fixture artifacts\nAnswer basis: ANSWERED_FROM_CURRENT_ARTIFACTS\n'
             for i in range(1, 17)
         ])
         (arch / 'bootstrap' / 'BOOTSTRAP_REPORT.md').write_text(boot)
-        (arch / 'SESSION_LEDGER.md').write_text('# Session Ledger\n\n## Pre-Close Machine Command State Concordance\n\nSource: PRE_CLOSE_SESSION_STATE.json\n\n| Status | active |\n| Lifecycle | implementation_complete |\n\nActive generated-artifact validation result: PASS\n\n## PROD-L8.31 Generated-Run Mechanical Gate Record\n\nActive gate validator result: PASS\nMechanical gate decision: PASS\n\n## Archived Session State Concordance\n\nArchived SESSION_STATE.json: archived\n')
+        (arch / 'SESSION_LEDGER.md').write_text('# Session Ledger\n\n## Pre-Close Machine Command State Concordance\n\nSource: PRE_CLOSE_SESSION_STATE.json\n\n| Status | active |\n| Lifecycle | implementation_complete |\n\nActive generated-artifact validation result: PASS\n\n## PROD-L8.31 Generated-Run Mechanical Gate Record — Pass 1 (pre-close)\n\n| Gate | Value |\n|---|---|\n| Active generated-artifact validation result | PASS |\n| Mechanical gate decision: PASS / FAIL / BLOCKED | PASS |\n\n## Archived Session State Concordance\n\nArchived SESSION_STATE.json: archived\n')
         result = run_validator(root)
         assert result.returncode == 0, result.stdout
     finally:
@@ -161,8 +163,11 @@ def test_parent_delivery_active_conflict_fails() -> None:
     try:
         write_delivery(root, parent_active=True)
         result = run_validator(root)
-        assert result.returncode != 0, result.stdout
-        assert 'phase mirrors stale parent delivery ACTIVE' in result.stdout
+        assert_rejected(
+            result,
+            'PROD-L8.32Q phase mirrors stale parent delivery ACTIVE after completion: '
+            'system/delivery/menugen-mvp/phases/PHASE-01.md',
+        )
     finally:
         shutil.rmtree(root.parent, ignore_errors=True)
 
@@ -172,28 +177,14 @@ def test_proposed_requirement_rows_after_completion_fail() -> None:
     try:
         write_delivery(root, proposed_rows=True)
         result = run_validator(root)
-        assert result.returncode != 0, result.stdout
-        assert 'PROPOSED requirement/status rows' in result.stdout
+        assert_rejected(
+            result,
+            'PROD-L8.32Q completed delivery scope preserves PROPOSED requirement/status rows: '
+            'system/delivery/menugen-mvp/DELIVERY_SCOPE.md',
+        )
     finally:
         shutil.rmtree(root.parent, ignore_errors=True)
 
 
 if __name__ == '__main__':
-    tests = [
-        test_delivery_scope_active_conflict_fails,
-        test_delivery_status_update_log_fails,
-        test_pre_close_archive_concordance_label_passes,
-        test_parent_delivery_active_conflict_fails,
-        test_proposed_requirement_rows_after_completion_fail,
-    ]
-    failures = []
-    for test in tests:
-        try:
-            test()
-            print(f'PASS: {test.__name__}')
-        except Exception as exc:
-            failures.append((test.__name__, exc))
-            print(f'FAIL: {test.__name__}: {exc}')
-    if failures:
-        raise SystemExit(1)
-    print(f'PASS: PROD-L8.32Q delivery concordance fixtures — {len(tests)}/{len(tests)}')
+    raise SystemExit(run_cases(globals(), 'PROD-L8.32Q delivery concordance fixtures'))

@@ -58,7 +58,9 @@ Rules:
 
 - `status`, `session_id`, `lifecycle_stage`, `continuation_pass`, `pending_correction`, `allowed_next_commands`, `recommended_next_command`, `blocking_reason`, and timestamps are the full machine-state surface. Narrative continuation belongs in `SESSION_LEDGER.md` Current Continuation Snapshot.
 - `SESSION_LEDGER.md` may explain state but must not override `SESSION_STATE.json`.
-- If `SESSION_STATE.json` and `SESSION_LEDGER.md` disagree, HIRMOS must fail closed.
+- Recompute `allowed_next_commands` and `recommended_next_command` from the current lifecycle state, pending correction, live ledger gates, and command legality. Use the Continuation Pass Register for pass history and the Current Continuation Snapshot for the resume handoff.
+- If machine state conflicts with authoritative ledger evidence or the current handoff, fail closed at the affected boundary. Status reports the conflict without edits. Advancing commands reconcile it through the governed boundary.
+- Existing active machine-state concordance tables, derived command-state summaries, gate map status columns, and the JSON `_derived_command_state` block are legacy explanatory copies. Leave them out of new artifacts. Existing copies need no refresh and supply no command authority. Preserve historical labeling at archive.
 - `allowed_next_commands` must contain only supported governed commands.
 - `recommended_next_command` must be exactly one command and must be legal for the current state.
 
@@ -251,7 +253,7 @@ When a command cannot proceed, HIRMOS must:
 1. state that the command is blocked;
 2. identify the failed precondition;
 3. identify the authoritative artifact or protocol that caused the block;
-4. avoid changing files unless the command is a governed repair/status action;
+4. avoid changing files unless separately authorized by a governed recovery action; `hirmos status` remains read-only;
 5. recommend exactly one governed recovery command.
 
 ## Validator obligations

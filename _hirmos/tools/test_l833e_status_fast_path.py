@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
+
+from _fixture_support import fixture_cli_path, run_cases
 
 HERE = Path(__file__).resolve().parent
 HIRMOS = HERE.parent
 ROOT = HIRMOS.parent.parent
-CLI = ROOT / 'tools/cli/dist/index.js'
+CLI = fixture_cli_path(ROOT)
 
 
 def assert_contains(path: Path, phrase: str) -> None:
@@ -57,19 +58,4 @@ def test_cursor_status_skill_contains_fast_path_after_cli_projection() -> None:
 
 
 if __name__ == '__main__':
-    tests = [
-        test_status_core_surface_declares_read_only_bootstrap_fast_path,
-        test_status_capsule_projects_fast_path_and_minimum_reads,
-        test_cursor_status_skill_contains_fast_path_after_cli_projection,
-    ]
-    failures = 0
-    for test in tests:
-        try:
-            test()
-            print(f'PASS: {test.__name__}')
-        except Exception as exc:
-            failures += 1
-            print(f'FAIL: {test.__name__}: {exc}')
-    if failures:
-        sys.exit(1)
-    print(f'PASS: PROD-L8.33E focused fixtures ({len(tests)}/{len(tests)})')
+    raise SystemExit(run_cases(globals(), 'PROD-L8.33E focused fixtures'))

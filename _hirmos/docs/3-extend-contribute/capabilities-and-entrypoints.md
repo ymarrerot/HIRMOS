@@ -24,6 +24,12 @@ The baseline framework uses stage-aligned extension families for system-state, d
 
 Each extension may expose capabilities through its own manifest and entrypoint files.
 
+## Independently installed extensions
+
+With a framework and CLI supporting this contract, a project owner may copy a trusted extension directory into `_hirmos/extensions/<extension-id>/` while idle. Do not edit bundled directories or the framework-owned `framework.bundled_extensions` inventory. Use the same manifest and canonical entrypoint contract, unique lowercase hyphenated extension and capability IDs, ordinary files (no symlinks), and the four lifecycle responsibility names. Reference Core shared capability controls. Run `python3 _hirmos/tools/validate.py` from the project root; remove the new directory if validation fails. Open a fresh agent context after successful installation. The normal routing protocol discovers the single root and uses a structural check before local entrypoint use; no extension-specific command or prompt is required.
+
+The supported idle updater preserves independent directories in this root and rejects conflicts or invalid combined manifests. Earlier CLI versions may remove independently installed extensions; use a qualified matching CLI and retain a backup. This is explicit local installation, not a package manager, automatic trust assessment, or permission grant.
+
 ## Canonical entrypoint surfaces
 
 Extension and capability entrypoints use canonical `entrypoints/default.md` surfaces.

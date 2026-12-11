@@ -105,7 +105,7 @@ Preserve accepted-state artifact roles: `CURRENT_SYSTEM_STATE.md` is current tru
 
 ### Update System State close-time responsibilities
 
-Do not merge accepted outcomes or recommend close success until close-time evidence, claim reconciliation, accepted-state invariant blocks, canonical evidence/status/runtime values, and framework validation requirements are satisfied.
+Do not merge accepted outcomes or recommend close success until close-time evidence, claim reconciliation, accepted-state invariants in actual records, canonical evidence/status/runtime values, and framework validation requirements are satisfied.
 
 ### Requirements source-input responsibilities
 

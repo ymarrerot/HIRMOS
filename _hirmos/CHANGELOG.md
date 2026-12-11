@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.0 — Selective native engineering collaboration and consumer integrity
+
+- Paired with CLI 1.4.0. Introduces capability-owned optional/required collaboration through suitable native coding-tool facilities, including isolated implementation, independent candidate review, and sequential continuation across supported environments. Native permission controls and receipt availability remain host-dependent.
+- Aligns direct phase-less delivery adoption with readiness validation, preserves producer ownership, and requires verified live archive preservation before active-session reset. No atomic close guarantee.
+
+- Baseline challenge supports actual Start and Continue milestones; `follow_capability` selects delivery baselines, while `require` covers applicable baseline milestones. Optional `iu_plan_challenge` reviews the complete planned IU set, with recommended participation for multi-unit plans. Both preserve existing acceptance and opt-in policy.
+- Core clarifies proportional engineering reconciliation and existing governed escalation without additional workflow or artifact.
+- Recorded final archives use the existing strict unresolved-item coverage finding disposition, including explicit non-normal-close limitations. Incompatible earlier history is not silently grandfathered or rewritten; ordinary eligible state-preserving upgrades remain supported.
+- Terminal installer candidate checks ownership of registered native projections by exact generated content, preserves managed-block exterior bytes, refuses unresolved conflicts before live mutation, and preserves consumer policy and integration selection. Ordinary rollback retains affected file modes and removes only invocation-created empty integration directories; failed rollback retains recovery material.
+
+- Adds consumer guidance for opt-in collaboration, actual qualified Codex/Claude scope, required assurance and unknown-completion holds, ordered close and bounded archive repair. Other integration targets are instruction projections, not native parity. No general cost, technical confinement, atomic close or arbitrary-interruption recovery guarantee.
+
 ## 1.2.5 — Governed automated testing and public documentation hygiene
 
 - Bumps framework metadata and validator expected version from 1.2.4 to 1.2.5; terminal CLI remains 1.3.8 because terminal CLI implementation did not change.

@@ -178,6 +178,8 @@ List blockers, deviations, failures, scope risks, or route-back triggers.
 - Rationale:
 - Next required action:
 
+Record the actual immediate action after this execution result, e.g. Unit Review for COMPLETED, or the applicable bounded retry / route-back / hold. Do not direct a completed execution back to prospective IU Plan acceptance or execution authorization. After review, current session action belongs to SESSION_STATE.json and Current Governance Context, not this historical execution record. Do not rewrite a sealed contract or earlier execution/review evidence to synchronize later navigation.
+
 ## 5. Unit Review
 
 LLM Write Permission: Append-only after execution completes; reviewer may append evidence-backed review results, retry decision, route-back decision, and honest limitations. Do not modify sealed contract sections.
@@ -239,7 +241,9 @@ Review removals/skips, loosened assertions, fixture simplification, snapshot/exp
 
 `Unit Result` is the unit execution/review result before close-time external or user-environment verification unless explicitly updated later. Do not reopen every IU at close solely to synchronize user/runtime verification. If later evidence changes final confidence, record it in EVIDENCE.md and use the optional Close Evidence Contribution pointer below.
 
-- PASS | PASS_WITH_LIMITATIONS | FAIL | BLOCKED | ROUTE_BACK_REQUIRED
+Choose one result: PASS | PASS_WITH_LIMITATIONS | FAIL | BLOCKED | ROUTE_BACK_REQUIRED.
+
+- Unit Result:
 - Rationale:
 - Follow-up required:
 

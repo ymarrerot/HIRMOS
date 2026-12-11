@@ -128,7 +128,7 @@ Include only artifacts that exist and contain non-placeholder content.
 Say this explicitly:
 
 ```text
-If you run `hirmos continue`, HIRMOS will treat this session baseline as accepted unless you request changes first. If implementation units are required, the next step is IU Planning only: HIRMOS will create or verify full `implementation-units/IU-xx.md` files, update `SESSION_LEDGER.md`, run active generated-artifact validation, and pause for `IU Plan — Review or Change`. It will not edit project files or begin IU execution until you later accept the IU plan. If no IU mode is required, HIRMOS will follow the lightweight implementation path allowed by the accepted baseline.
+If there are no gated session decisions requiring user input, `hirmos continue` will treat this session baseline as accepted unless you request changes first. If gated decisions are listed as pending user input and not reflected in session authority, you must either answer them, explicitly adopt the surfaced recommendation, or ask HIRMOS to reclassify them before `hirmos continue` may accept the baseline. If implementation units are required, the next step is IU Planning only: HIRMOS will create or verify full `implementation-units/IU-xx.md` files, update `SESSION_LEDGER.md`, run active generated-artifact validation, and pause for `IU Plan — Review or Change`. It will not edit project files or begin IU execution until you later accept the IU plan. If no IU mode is required, HIRMOS will follow the lightweight implementation path allowed by the accepted baseline.
 ```
 
 ### How to respond

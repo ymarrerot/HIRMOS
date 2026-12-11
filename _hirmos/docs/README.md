@@ -32,6 +32,7 @@ Start here:
 - [Installation](1-use-hirmos/getting-started/installation.md)
 - [Commands](1-use-hirmos/getting-started/commands.md)
 - [First Real Run](1-use-hirmos/getting-started/first-real-run.md)
+- [Selective engineering collaboration](1-use-hirmos/getting-started/selective-collaboration.md) (optional)
 
 ## 2 — Learn the methodology
 

@@ -13,7 +13,7 @@ A successful close must prove four things:
 
 `hirmos close` runs **Update System State**.
 
-It does not design missing work, implement missing work, repair evidence, or silently accept incomplete results.
+It does not design missing work, implement missing work, manufacture or rewrite missing historical evidence, or silently accept incomplete results. The narrowly authorized archive transaction repair below is distinct from changing historical engineering claims.
 
 ## Accepted state vs archive
 
@@ -41,7 +41,11 @@ New governed sessions close through the contract-centered artifact model. Close 
 
 Do not create separate close checklist, claim reconciliation, local-runtime evidence, runtime-readiness, archive-manifest, or session-scope-review support files for new sessions. Their responsibilities belong in `SESSION_SCOPE.md`, `SESSION_LEDGER.md`, `EVIDENCE.md`, implementation units, and accepted-state records. The source-of-truth close verdict remains `SESSION_SCOPE.md` close verification plus accepted-state merge evidence.
 
-A normal close must archive all active session artifacts, normalize the archived session state, update accepted state, and reset `_hirmos/session/` to idle scaffolding only. If stale active artifacts remain after reset, the correct result is `Close Blocked`, not close success.
+A normal close must archive all active session artifacts, normalize the archived session state, update accepted state, and reset `_hirmos/session/` to idle scaffolding only. Validate the applicable close candidates and verify the actual complete live archive against the expected validated source, including file contents and applicable permissions, **before** removing or resetting active records. Every required comparison must succeed; a later successful shell command or semantic validator PASS does not replace exact preservation evidence. Retain trustworthy staging/recovery material until verification is complete. After reset, validate and check the final live state. If stale active artifacts remain or a gate fails, report `Close Blocked`, not close success.
+
+## Interrupted close
+
+In a fresh context, use read-only `hirmos status` to inspect the active records, accepted state and archive before any repair. Do not start new work, manually clear the session, overwrite an archive, or repeat close blindly if the records conflict. Preserve the remaining records and recovery material. The existing [close protocol](../../core/protocol/CLOSE_ARCHIVE_AND_ACCEPTED_STATE.md) allows a separately authorized `ARCHIVE_TRANSACTION_REPAIRABLE` correction of archive-copy or reset mechanics with trustworthy original evidence. This is not permission to manufacture missing evidence, change accepted scope, rewrite valid historical records or duplicate acceptance. Validate the recovery candidate and verify the live archive before reset; if exact evidence or authority is missing or uncertain, remain blocked. HIRMOS does not guarantee atomic close, arbitrary interruption recovery, or preventive enforcement by a filesystem transaction manager. Maintain appropriate consumer backups and repository protections.
 
 
 ## Archive concordance

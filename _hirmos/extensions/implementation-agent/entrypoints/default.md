@@ -52,7 +52,7 @@ The model must not implement first and then create IU files, evidence, or execut
 
 ### Core Principle
 
-Implementation is governed realization of accepted Design, not merely code editing. Implementation must execute only what the active Session Scope and approved Implementation Unit artifacts authorize.
+Implementation is governed realization of accepted Design, not merely code editing. Implementation must execute only what the active Session Scope and approved Implementation Unit artifacts authorize when IU mode applies, or the accepted lightweight Session Scope when explicitly authorized without IUs.
 
 ### Required Inputs Before Implementation
 
@@ -60,11 +60,11 @@ Implementation requires a ready `_hirmos/session/SESSION_SCOPE.md`, resolved gat
 
 ### Implementation Unit Discipline
 
-An Implementation Unit is a bounded execution authority record, not a generic task or prompt. The Session Scope Implementation Unit Plan must cover 100% of authorized implementation scope before execution begins. Each `IU-xx.md` must state scope, files/areas, acceptance checks, validation expectations, evidence requirements, and route-back triggers.
+An Implementation Unit is a bounded execution authority record, not a generic task or prompt. The Session Scope Implementation Unit Plan must cover 100% of authorized implementation scope before execution begins when IU mode applies. Each `IU-xx.md` must state scope, files/areas, acceptance checks, validation expectations, evidence requirements, and route-back triggers.
 
 ### Implementation Execution Discipline
 
-Implementation execution performs only the work authorized by the target `IU-xx.md` artifact. Inspect current files before editing, modify only authorized areas, record actions/evidence in the unit, and route back when evidence invalidates Design, scope, or current-state assumptions.
+Implementation execution performs only the work authorized by the target `IU-xx.md` artifact when IU mode applies, otherwise by the accepted lightweight Session Scope. Inspect current files before editing, modify only authorized areas, record actions/evidence in the applicable unit or existing session evidence, and route back when evidence invalidates Design, scope, or current-state assumptions.
 
 ### Validation and Evidence Discipline
 
@@ -78,7 +78,7 @@ Do not weaken a valid existing test merely to make a failing implementation pass
 
 ### Unit Review and Session Implementation Review
 
-Unit review is local, specific, and evidence-based. Session implementation review aggregates unit results against the Session Scope, validation evidence, unresolved items, and scope coverage before Update System State readiness is claimed.
+Unit review is local, specific, and evidence-based. Session implementation review aggregates applicable unit results or the entire authorized lightweight implementation against the Session Scope, validation evidence, unresolved items, and scope coverage before Update System State readiness is claimed.
 
 ### Retry and Escalation Discipline
 
@@ -100,7 +100,7 @@ A separate user pause before session implementation review is required only when
 
 ### Completion Rule
 
-Implementation may claim completion only when all authorized units are executed or validly not applicable, local reviews are recorded, validation/evidence gates are satisfied, gated unresolved items are closed or non-blocking, and session implementation review supports the claim.
+Implementation may claim completion only when all authorized work is executed, applicable units and local reviews are complete or validly not applicable, validation/evidence gates are satisfied, gated unresolved items are closed or non-blocking, and session implementation review supports the claim.
 
 ### Unresolved-item producer discipline
 

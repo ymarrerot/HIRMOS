@@ -13,6 +13,11 @@ import re
 from pathlib import Path
 from typing import Any
 
+from governance_records import (
+    _delivery_close_posture, _delivery_completion_signals,
+    _delivery_has_proposed_requirement_rows, _delivery_authority_values, _delivery_close_values, _delivery_index_rows, _phase_lifecycle, _md_plain,
+)
+
 
 def rel(path: Path, root: Path) -> str:
     try:
@@ -31,24 +36,13 @@ def _read(path: Path) -> str:
 
 
 def _status_from_delivery_scope(text: str) -> str:
-    m = re.search(r'Authority status\s*:\s*([^\n]+)', text, re.I)
-    if m:
-        return m.group(1).strip()
-    m = re.search(r'(?m)^Status\s*:\s*([^\n]+)', text, re.I)
-    return m.group(1).strip() if m else "UNKNOWN"
-
-
-def _phase_lifecycle(text: str) -> str:
-    m = re.search(r'Lifecycle status\s*:\s*([^\n]+)', text, re.I)
-    return m.group(1).strip() if m else "UNKNOWN"
+    values = _delivery_authority_values(text)
+    return values[0] if len(values) == 1 else "UNKNOWN"
 
 
 def _close_result(text: str) -> str:
-    m = re.search(r'Close result\s*:\s*([^\n]+)', text, re.I)
-    if m:
-        return m.group(1).strip()
-    m = re.search(r'Delivery result\s*\|\s*([^|\n]+)\|', text, re.I)
-    return m.group(1).strip() if m else "UNKNOWN"
+    values = {_md_plain(v) for v in _delivery_close_values(text) if '/' not in v and '|' not in v and v.strip()}
+    return next(iter(values)) if len(values) == 1 else "UNKNOWN"
 
 
 def _roadmap_status(text: str) -> str:
@@ -56,7 +50,7 @@ def _roadmap_status(text: str) -> str:
     return m.group(1).strip() if m else "DERIVED"
 
 
-def _derive_delivery_concordance(root: Path, delivery_dir: Path, plan_text: str, css_text: str) -> dict[str, Any]:
+def _derive_delivery_concordance(root: Path, delivery_dir: Path, plan_text: str) -> dict[str, Any]:
     scope = delivery_dir / "DELIVERY_SCOPE.md"
     scope_text = _read(scope)
     phases = []
@@ -64,22 +58,17 @@ def _derive_delivery_concordance(root: Path, delivery_dir: Path, plan_text: str,
     for phase in sorted((delivery_dir / "phases").glob("PHASE-*.md")):
         phase_text = _read(phase)
         status = _phase_lifecycle(phase_text)
-        if re.search(r'\b(ACCEPTED|COMPLETE|CLOSED|PARTIAL)\b', status, re.I):
+        if status.upper() in ('ACCEPTED', 'COMPLETE', 'CLOSED', 'PARTIAL'):
             accepted_like += 1
         phases.append({"phase": rel(phase, root), "lifecycle_status": status})
-    complete_signals = []
-    combined_public = "\n".join([plan_text, css_text, scope_text])
-    if re.search(r'\b(completed|complete|accepted|closed)\b', combined_public, re.I):
-        complete_signals.append("roadmap/current-state/scope completion wording")
-    if accepted_like and phases and accepted_like == len(phases):
-        complete_signals.append("all materialized phases accepted-like")
-    conflicts = []
+    complete_signals, conflicts = _delivery_completion_signals(scope_text, plan_text, delivery_dir.name)
+    posture, _ = _delivery_close_posture(scope_text, plan_text, delivery_dir.name)
     roadmap_status = _roadmap_status(plan_text)
     if re.search(r'\b(ACTIVE|COMPLETE|COMPLETED|ACCEPTED|PARTIAL|BLOCKED|DEFERRED|CANCELLED)\b', roadmap_status, re.I):
         conflicts.append(f"DELIVERY_PLAN owns duplicated Roadmap status: {roadmap_status}; roadmap posture should be derived")
     if complete_signals and re.search(r'(?m)^Status\s*:\s*ACTIVE\b', scope_text, re.I):
         conflicts.append("DELIVERY_SCOPE mirrors runtime Status: ACTIVE while derived completion signals exist")
-    if re.search(r'\|[^\n]*\bPROPOSED\b[^\n]*\|', scope_text, re.I) and complete_signals:
+    if _delivery_has_proposed_requirement_rows(scope_text) and complete_signals:
         conflicts.append("DELIVERY_SCOPE requirement/status rows preserve PROPOSED after derived completion signals")
     for phase in (delivery_dir / "phases").glob("PHASE-*.md"):
         if complete_signals and re.search(r'Parent delivery status\s*:\s*ACTIVE\b', _read(phase), re.I):
@@ -88,7 +77,9 @@ def _derive_delivery_concordance(root: Path, delivery_dir: Path, plan_text: str,
         "delivery_id": delivery_dir.name,
         "scope": rel(scope, root),
         "authority_status": _status_from_delivery_scope(scope_text),
+        "roadmap_entry_status": next((status for identity, path, status in _delivery_index_rows(plan_text) if identity == delivery_dir.name and path == rel(scope, root)), None),
         "close_result": _close_result(scope_text),
+        "interpreted_close_posture": posture,
         "roadmap_status": roadmap_status,
         "phase_count": len(phases),
         "accepted_like_phase_count": accepted_like,
@@ -140,11 +131,10 @@ def derive(root: Path) -> dict[str, Any]:
         iu_files = [rel(p, root) for p in sorted(iu_dir.glob("IU-*.md"))]
 
     plan_text = _read(delivery_plan)
-    css_text = _read(accepted_root / "CURRENT_SYSTEM_STATE.md")
     delivery_concordance = []
     if delivery_root.exists():
         for delivery in sorted(p for p in delivery_root.iterdir() if p.is_dir() and (p / "DELIVERY_SCOPE.md").exists()):
-            delivery_concordance.append(_derive_delivery_concordance(root, delivery, plan_text, css_text))
+            delivery_concordance.append(_derive_delivery_concordance(root, delivery, plan_text))
 
     return {
         "schema_version": "hirmos-derived-pointer-index-v1",

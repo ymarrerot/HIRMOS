@@ -43,7 +43,7 @@ To pin a specific framework release:
 hirmos update --version X.Y.Z
 ```
 
-The update command replaces framework-owned files while preserving `_hirmos/system/`, `_hirmos/session/`, `_hirmos/inputs/`, and project-local configuration. It reconciles and regenerates the integrations already recorded in the project, validates the staged and installed framework, and rolls back the framework/integration swap if a post-swap step fails. Python 3 is required because validation is part of the update transaction.
+The update command replaces framework-owned files while preserving `_hirmos/system/`, `_hirmos/session/`, `_hirmos/inputs/`, independently installed extensions under `_hirmos/extensions/`, and project-local configuration. It reconciles and regenerates the integrations already recorded in the project, validates the staged and installed framework, and rolls back the framework/integration swap if a post-swap step fails. Python 3 is required because validation is part of the update transaction. The installer checks ownership of all affected projections before live mutation and refuses unresolved customization or path conflicts. The consumer collaboration setting and integration selection remain consumer-owned, including absence. A failed update preserves existing records rather than migrating incompatible archives automatically.
 
 After a successful update, open a **new AI-agent context** so the upgraded bootstrap and generated integration surfaces are loaded.
 
@@ -72,6 +72,8 @@ kiro
 ```
 
 Some tools intentionally share the same generated instruction file. For example, `agents`, `codex`, and `opencode` can share `AGENTS.md` where that is the tool-facing instruction surface.
+
+These are installation/instruction targets, not a guarantee that every tool supports native independent engineering roles. See [Selective engineering collaboration](selective-collaboration.md) for actual qualified scope, policy and limitations.
 
 ## Manual install
 

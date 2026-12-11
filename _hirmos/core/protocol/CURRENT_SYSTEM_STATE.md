@@ -111,7 +111,13 @@ Future sessions must not reconstruct current truth from chat memory, old transcr
 
 ## Accepted-State Artifact Invariants
 
-`CURRENT_SYSTEM_STATE.md` and `CARRY_FORWARD.md` must preserve their accepted-state invariant blocks; `DECISION_LOG.md` must preserve them when explicit decision-log governance is active. They must use canonical runtime posture values, canonical evidence states, and separate decision classifications from evidence status.
+Accepted-State Artifact Invariants:
+
+- `CURRENT_SYSTEM_STATE.md`, `CARRY_FORWARD.md`, and conditional `DECISION_LOG.md` are durable accepted-state records. Do not replace them with chat summaries or session-local artifacts.
+- Use canonical runtime posture values from `RUNTIME_INTEGRATION_AND_PRODUCTION_READINESS.md`.
+- Use canonical evidence states from `CLAIM_RECONCILIATION.md` and keep accepted-state decision classifications separate from evidence status.
+- Framework instructions and examples belong to the owning protocol and maintained templates. Mutable project records must uphold these invariants through their actual values, authority, traceability and dispositions, not by repeating this prose or preserving a literal instruction block. Existing helpful guidance may remain; do not rewrite historical archives to change its representation.
+- The status, continuation and close controls still check actual artifacts and applicable engineering facts. Stale pointer rows block continuation until reconciled. Instructional examples or a copied pristine seed do not establish current accepted truth.
 
 ## PROD-L6 accepted-state delivery pointer model
 
@@ -165,6 +171,8 @@ Validators and command protocols should protect this spine without requiring `CU
 1. **Active navigation pointer updates** may happen during governed transitions such as `hirmos start` or `hirmos continue` when the active delivery, phase, session scope, unresolved register, or recommended next command changes. These updates keep the next command oriented and do not by themselves claim accepted completion.
 2. **Accepted-state outcome updates** happen during `hirmos close`. These include accepted-state summary changes, latest accepted close metadata, final Work History Ledger outcome rows, accepted source index changes, and archive/close concordance.
 
+At a ready Delivery Baseline checkpoint, refresh the Current Governance Context to locate the actual candidate roadmap, scope, delivery unresolved register, and recommended legal next command before validation and publication. Keep the candidate unaccepted. An explicit not-yet-active candidate may use the next-recommended delivery ID/scope with no active delivery; a legacy active-named candidate locator is navigation only, not acceptance. Future phase/session authority must remain uninstantiated.
+
 A transition may refresh active pointers, but it must not claim accepted outcomes that belong to close. Close remains responsible for final accepted-state history, archive concordance, and accepted outcome registration.
 
 ## Source Reading Contract for Future Sessions
@@ -188,3 +196,17 @@ HIRMOS must not create optional artifacts simply because a template exists. Opti
 ## PROD-L8.33G Carry-forward lifecycle summary rule
 
 `CURRENT_SYSTEM_STATE.md` summarizes carry-forward posture but does not own carry-forward lifecycle truth. Active and resolved carry-forward records live in `_hirmos/system/accepted-state/CARRY_FORWARD.md`. A claim that a carry-forward item is resolved, user-verified, or production-verified must point to the matching resolved row in `CARRY_FORWARD.md`.
+
+## Idle-state navigation and historical concordance
+
+At idle validation, inspect the actual owning Current State Header, Current Governance Context, Latest Accepted Close, Work History Ledger and Source Artifact Index tables. Examples and instructional text do not establish pointer values. The session scope and session unresolved-register pointers are inactive; the next governed command must be legal in the active machine state. Idle session status does not imply that an existing delivery or phase is inactive. Resolve concrete delivery paths to their actual authority artifacts and reconcile delivery identity when stated.
+
+Each archived session with an archive manifest must remain discoverable through a Work History Ledger outcome and an archive source reference in that ledger or the Source Artifact Index. Accepted session scope remains discoverable. Local governed source references must resolve. A rejected, blocked, or abort-history-only outcome stays in history without replacing the latest accepted outcome. A partial close may become the latest accepted close only when its manifest explicitly records applied accepted outcomes and pointer eligibility; it does not establish full acceptance. The latest accepted identity, archive directory, manifest and duplicated header/context pointers must agree. Use recorded close chronology when it establishes a newer eligible archive; do not infer chronology from a session ID or ambiguous date-only tie.
+
+At prospective or published Session Baseline readiness (`session_baseline` or `phase_session_baseline` focus with `implementation_readiness`), Current Governance Context must point to the actual current Session Scope, session unresolved register and single machine-recommended legal next command. Its owning Source Artifact Index must identify the current Session Scope and actual session evidence source when `EVIDENCE.md` exists. A current source row must not be idle, refer to another session identity, or substitute a prior archive for the current source. Preserve legitimate archived source rows and the earlier path/Owns pointer catalogue. When an optional evidence artifact is absent, do not create it just to populate navigation. Refresh derived current pointers before validating the ready baseline; this does not accept a scope or authorize edits. Incomplete drafts and delivery-only baselines retain their own existing boundaries.
+
+At a published blocked phase-entry session with a real local scope and unresolved register but no adopted phase, refresh the same Current Governance Context and current Session Scope source row before publishing the checkpoint: current scope/register and the single machine-recommended legal command, with the active phase unset. A `blocked` source row records navigation, not acceptance. Do not retain the previous idle Start recommendation or create a phase, Design or IU merely to populate pointers.
+
+When actual optional session `DESIGN.md` exists at these boundaries, index it under Design Sources (or the legacy path/Owns catalogue) with one current pointer to the actual file and session identity. Retain older archived Design sources separately; an archived row, `none`, duplicate, or wrong identity cannot substitute for the current file. No separate Design artifact is required when the material Design authority is in the existing scope. Preserve actual optional source pointers through subsequent governed transitions. At implementation completion and prearchive validation with an explicit live Session Scope authority, keep the same current scope/register, actual Design and evidence sources and machine-recommended legal action; do not publish terminal idle/archive pointers before close commits. Point them to their archived locations only after publication. A source-index row does not grant acceptance or authorize edits.
+
+Preserve recognized unused legacy seed choices when no governed work is recorded, and recognize the earlier Source artifact / Owns / Current pointer status index alongside Source path records. They do not substitute for actual history after close. This idle check is read-only and does not re-judge archived engineering evidence or rewrite any historical artifact. Reconcile demonstrably stale mutable navigation under governed authority. Framework update validates preserved records in staging before replacement; a real current-state contradiction blocks update without changing the existing installation. Unresolved historical compatibility remains a separate release decision.

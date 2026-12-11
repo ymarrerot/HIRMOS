@@ -20,6 +20,8 @@ kiro
 
 Some tools intentionally share the same generated file. For example, `agents`, `codex`, and `opencode` can use `AGENTS.md` as the shared bootstrap surface.
 
+An installed integration does not establish native collaboration support. Codex and Claude Code native role workflows and controlled sequential continuity have been demonstrated within bounded scope. Other targets provide instruction projections; discover actual host capabilities and permissions. See [Selective engineering collaboration](../1-use-hirmos/getting-started/selective-collaboration.md).
+
 ## Canonical integration source
 
 The canonical integration registry and templates live in the framework payload:

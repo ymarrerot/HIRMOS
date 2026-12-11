@@ -50,7 +50,7 @@ Apply the shared Required behavior baseline in `_hirmos/core/authority/SHARED_CA
 
 ## Capability-specific obligations
 
-- Map delivery roadmap entries to one delivery scope and record delivery-route decisions.
+- Apply Complete requested outcome and progressive delivery authority in `_hirmos/core/protocol/DELIVERY_GOVERNANCE.md`: account for the whole requested outcome, map defined deliveries to their actual preliminary scopes, record coverage/dispositions, and justify selection of the next delivery. Elaborate only its authority now.
 
 ## Canonical interaction posture visibility
 

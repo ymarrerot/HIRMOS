@@ -26,7 +26,7 @@ Default visibility:
 
 Capabilities that can discover uncertainty are unresolved-item producers and must apply `_hirmos/core/protocol/UNRESOLVED_ITEMS.md`.
 
-Before marking a producer capability complete, record exactly one producer outcome in the focus-appropriate unresolved register selected by `SESSION_STATE.json.session_focus`: `ITEMS_FOUND`, `NONE_FOUND`, `NOT_APPLICABLE`, or `BLOCKED`. When items exist, preserve the protocol fields including current status, downstream impact, and revalidation point.
+Before marking a producer capability complete, record exactly one producer outcome in the focus-appropriate unresolved register selected by `SESSION_STATE.json.session_focus`: `ITEMS_FOUND`, `NONE_FOUND`, `NOT_APPLICABLE`, or `BLOCKED`. When items exist, preserve the protocol fields including current status, downstream impact, and revalidation point. Use the owning Producer Contributions row and cite its actual identity/outcome from Capability / Stage Activity Summary; reconcile the required stage floors and inherited source-bound contributions at focus changes under UNRESOLVED_ITEMS.md. Do not wait for the validator to discover a missing producer.
 
 ## Runtime integration responsibilities
 

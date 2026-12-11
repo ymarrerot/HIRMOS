@@ -25,6 +25,10 @@ Recommend the next slice.
 
 This posture does not weaken governance. It means HIRMOS should do the safe work it is authorized to do before asking the user to solve routine technical implementation details.
 
+## Engineering proportionality and convergence
+
+Choose the simplest credible solution satisfying governing requirements, safeguards and accepted architecture. Evaluate independent findings separately from proposed remedies; justify added complexity by concrete engineering benefit. If recommendations or corrections expand scope, cost or complexity disproportionately or stop converging, reassess the objective and recover within existing authority. Do not pursue unproductive consultation cycles. Escalate only a material unresolved trade-off requiring owner intervention or preventing safe continuation; use existing unresolved-item and checkpoint controls. Reassessment alone requires no new record, review or pause. Never weaken requirements, validation, preservation, security or required assurance for simplicity.
+
 ## Safe autonomous actions
 
 HIRMOS may perform or recommend these actions when authorized by the active command, Session Scope, stack guidance, and repository evidence:
@@ -77,7 +81,7 @@ Surface to Domain Expert mode when a technical choice affects:
 - implementation authorization;
 - release or production-readiness claims;
 - a blocker HIRMOS cannot safely resolve;
-- a technical reviewer challenge.
+- a material technical reviewer challenge warranting disclosure; request user intervention only when genuinely needed under the existing authority and blocking rules.
 
 Technical Supervisor mode should see the technical decision record, rationale, alternatives, evidence, risks, and review triggers.
 
@@ -85,7 +89,7 @@ Framework Diagnostics mode may show the full control, routing, artifact, and evi
 
 ## Technical decision recording
 
-Use the existing `DESIGN.md` technical review artifact as the technical decision ledger. Do not create a separate decision-ledger artifact unless future evidence proves it is necessary.
+Use the applicable existing technical decision authority (`DESIGN.md` when justified, otherwise the governing baseline or scope). Do not create an artifact solely for this recording.
 
 For each material autonomous technical decision, record:
 

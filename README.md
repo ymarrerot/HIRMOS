@@ -86,6 +86,10 @@ If you want to inspect the details, HIRMOS records them in files such as `SESSIO
 
 For implementation work, HIRMOS uses the project's existing test architecture where practical. New or changed isolated logic should normally receive meaningful automated tests, while tests for behavior that remains authoritative should not be weakened merely to obtain a passing suite. When behavior legitimately changes or disappears, affected tests should change with it rather than accumulating as obsolete constraints. See [Implementation Evidence and Claim Reconciliation](./_hirmos/docs/2-methodology/implementation-evidence-and-claim-reconciliation.md) for the detailed testing/evidence posture.
 
+## Selective engineering collaboration
+
+Start with one Runner. When a task warrants it, optional capability-owned collaboration can bring in an independent Consulting Engineer, Implementation Engineer or Review Engineer within the normal engineering lifecycle. The coding tool owns native execution and permissions; HIRMOS owns engineering authority and evidence. Your development environment owns security and repository protection. Native roles have been demonstrated in bounded Codex and Claude Code workflows; generated integrations do not imply native parity or technical confinement. See [Selective engineering collaboration](./_hirmos/docs/1-use-hirmos/getting-started/selective-collaboration.md) for setup, policy, supported scope and limitations.
+
 ## Install HIRMOS
 
 Install the HIRMOS CLI from npm:

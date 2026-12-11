@@ -12,18 +12,36 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import math
 import os
+import re
 import runpy
+import select
+import signal
+import stat
 import subprocess
 import shutil
 import sys
 import tempfile
+import threading
+import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 ROOT = Path(__file__).resolve().parents[1]
+FIXTURE_PREFIX = "hirmos-validator-regression-"
+TIMEOUT_ENV = "HIRMOS_VALIDATOR_FIXTURE_TIMEOUT_SECONDS"
+WORKERS_ENV = "HIRMOS_VALIDATOR_FIXTURE_WORKERS"
+DEFAULT_VALIDATOR_TIMEOUT_SECONDS = 30
+DEFAULT_WORKERS = 8
+# validate.py reports every rejection through sys.exit(1); a completed
+# rejection is therefore a normal exit with status 1 and nothing else.
+VALIDATOR_REJECTION_EXIT = 1
+POLL_SECONDS = 0.02
+GROUP_EXIT_GRACE_SECONDS = 5
 
 
 @dataclass(frozen=True)
@@ -36,50 +54,324 @@ class Case:
 
 @dataclass(frozen=True)
 class ValidationResult:
-    returncode: int
+    """How a validator run ended.
+
+    ``outcome`` is ``completed`` only when the validator process exited on its
+    own; ``returncode`` is set only then. ``timed_out``, ``interrupted`` and
+    ``launch_failed`` are infrastructure outcomes that no assertion accepts.
+    """
+
+    outcome: str
+    returncode: int | None
     output: str
 
 
-def run_validator(root: Path) -> ValidationResult:
+# Lifecycle and ownership
+#
+# Every invocation creates one temporary root with mkdtemp and removes only
+# that root. Names, prefixes, ages and process IDs never establish ownership,
+# so there is no startup sweep of the temporary directory.
+#
+# Each case is owned by exactly one call of _run_case: it allocates the case
+# directory inside the root, starts at most one validator as the leader of a
+# new process group, and enforces the deadline. It observes the validator's
+# exit without reaping it, sends SIGKILL to the group while the leader's PID
+# (the group ID) is still reserved, then reaps the validator, confirms with the
+# null signal that no group member remains, and only then removes the case
+# directory. There is no process registry and no second process layer.
+#
+# _run_case always returns a complete outcome. An unexpected error after the
+# validator started is reported only once its group has been confirmed gone;
+# if that cannot be confirmed, the case directory is kept and reported. The
+# invocation root is removed only when every started case reported a
+# successful cleanup.
+#
+# Catchable termination signals (SIGHUP, SIGINT, SIGTERM) never raise inside
+# that sequence: the handler only records a stop request, which each owner
+# observes at its next check. A signal therefore cannot arrive between
+# creating a process or directory and taking responsibility for it.
+
+
+class ConfigError(Exception):
+    """An invalid runner setting, reported before any validator starts."""
+
+
+class CleanupError(Exception):
+    """An owned temporary resource could not be removed."""
+
+
+class _StopRequest:
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.signum = 0
+
+    def request(self, signum: int, _frame: object = None) -> None:
+        if not self.signum:
+            self.signum = signum
+        self.event.set()
+
+    def reset(self) -> None:
+        self.signum = 0
+        self.event.clear()
+
+
+STOP = _StopRequest()
+STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGHUP", "SIGINT", "SIGTERM") if hasattr(signal, name))
+
+
+@contextlib.contextmanager
+def stop_on_signals() -> Iterator[None]:
+    """Turn catchable termination signals into a cooperative stop request."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = {}
+    try:
+        for signum in STOP_SIGNALS:
+            previous[signum] = signal.signal(signum, STOP.request)
+        yield
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+def validator_timeout_seconds() -> float:
+    raw = os.environ.get(TIMEOUT_ENV)
+    if raw is None:
+        return float(DEFAULT_VALIDATOR_TIMEOUT_SECONDS)
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value <= 0:
+        raise ConfigError(
+            f"{TIMEOUT_ENV} must be a finite number of seconds greater than 0, got {raw!r}; "
+            f"unset it to use the default of {DEFAULT_VALIDATOR_TIMEOUT_SECONDS} seconds"
+        )
+    return value
+
+
+def fixture_workers() -> int:
+    raw = os.environ.get(WORKERS_ENV)
+    if raw is None:
+        return DEFAULT_WORKERS
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise ConfigError(f"{WORKERS_ENV} must be a whole number of at least 1, got {raw!r}; unset it to use the default of {DEFAULT_WORKERS}")
+    return value
+
+
+def _grant_owner_access(top: str) -> None:
+    """Give the owner rwx on every real directory inside ``top`` (never via symlinks)."""
+    pending = [top]
+    while pending:
+        directory = pending.pop()
+        mode = os.lstat(directory).st_mode
+        if not stat.S_ISDIR(mode):
+            continue
+        if mode & stat.S_IRWXU != stat.S_IRWXU:
+            os.chmod(directory, stat.S_IMODE(mode) | stat.S_IRWXU)
+        with os.scandir(directory) as entries:
+            pending.extend(entry.path for entry in entries if entry.is_dir(follow_symlinks=False))
+
+
+def remove_owned_tree(path: Path) -> None:
+    """Remove a directory this invocation created, or raise CleanupError naming it.
+
+    Copied fixtures keep the source permissions, so a read-only directory can
+    block removal. On failure, owner access is restored on directories inside
+    the owned tree only, and removal is retried once.
+    """
+    top = os.path.abspath(path)
+    try:
+        shutil.rmtree(top)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        try:
+            _grant_owner_access(top)
+            shutil.rmtree(top)
+        except OSError as exc:
+            raise CleanupError(f"could not remove owned temporary directory {top}: {exc}") from exc
+    if os.path.lexists(top):
+        raise CleanupError(f"could not remove owned temporary directory {top}: it still exists")
+
+
+def lifecycle_support_error() -> str | None:
+    """Why this Python cannot run the validator lifecycle safely, or None."""
+    if not hasattr(os, "killpg"):
+        return None  # no process groups: validators are stopped through their handles
+    if hasattr(os, "waitid") or hasattr(select, "kqueue"):
+        return None
+    return (
+        "this Python provides neither os.waitid nor select.kqueue, so the runner cannot observe a "
+        "validator's exit without reaping it, and its process group could not be terminated safely"
+    )
+
+
+_EXIT_CODES = tuple(getattr(os, name) for name in ("CLD_EXITED", "CLD_KILLED", "CLD_DUMPED") if hasattr(os, name))
+GROUP_KILL_ROUNDS = 3
+
+
+class _ExitWatch:
+    """Observe a child's exit without reaping it.
+
+    An exited but unreaped leader keeps its PID, which is also its process
+    group ID, reserved, so the group can still be signalled safely. Uses
+    os.waitid(WNOWAIT) where Python provides it (Linux; macOS from Python
+    3.13) and kqueue NOTE_EXIT otherwise (macOS and the BSDs before 3.13).
+    Without process groups (no os.killpg) reaping is harmless and poll() is used.
+    """
+
+    def __init__(self, proc: subprocess.Popen) -> None:
+        self.proc = proc
+        self.kqueue = None
+        self.done = False
+        if hasattr(os, "killpg") and not hasattr(os, "waitid"):
+            self.kqueue = select.kqueue()
+            event = select.kevent(proc.pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT, select.KQ_NOTE_EXIT)
+            try:
+                self.kqueue.control([event], 0, 0)
+            except ProcessLookupError:
+                self.done = True  # our unreaped child has already exited
+
+    def exited(self) -> bool:
+        if not self.done:
+            if not hasattr(os, "killpg"):
+                self.done = self.proc.poll() is not None
+            elif self.kqueue is None:
+                info = os.waitid(os.P_PID, self.proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                # macOS also reports a stopped child here; only exit counts.
+                self.done = info is not None and info.si_code in _EXIT_CODES
+            else:
+                self.done = bool(self.kqueue.control(None, 1, 0))
+        return self.done
+
+    def close(self) -> None:
+        if self.kqueue is not None:
+            self.kqueue.close()
+
+
+def _wait_for_exit(watch: "_ExitWatch") -> bool:
+    deadline = time.monotonic() + GROUP_EXIT_GRACE_SECONDS
+    while not watch.exited():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(POLL_SECONDS)
+    return True
+
+
+def _stop_process_group(proc: subprocess.Popen, watch: "_ExitWatch | None" = None) -> None:
+    """Terminate the validator's process group, reap the validator, confirm the group is gone.
+
+    The group was created for this validator alone (start_new_session) and its
+    leader has not been reaped yet, so SIGKILL can reach only that group.
+    SIGKILL is repeated a few times after the leader has exited, still before
+    it is reaped, to catch a child that a member was creating when the first
+    one arrived. After reaping, only the null signal is used, to observe
+    whether any member remains. Raises CleanupError when that cannot be
+    confirmed within the grace period or the sequence fails; the caller then
+    keeps the fixture.
+    """
+    try:
+        if not hasattr(os, "killpg"):
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            return
+        def kill_group() -> None:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(proc.pid, signal.SIGKILL)
+
+        kill_group()
+        try:
+            leader_exited = watch is not None and _wait_for_exit(watch)
+        except Exception:
+            leader_exited = False  # cannot observe safely: no further SIGKILL
+        if leader_exited:
+            for _ in range(GROUP_KILL_ROUNDS):
+                time.sleep(POLL_SECONDS)
+                kill_group()
+        proc.wait()
+        deadline = time.monotonic() + GROUP_EXIT_GRACE_SECONDS
+        while True:
+            try:
+                os.killpg(proc.pid, 0)
+            except ProcessLookupError:
+                return
+            except PermissionError:
+                pass  # a member is still exiting
+            if time.monotonic() >= deadline:
+                raise CleanupError(f"validator process group {proc.pid} was still present {GROUP_EXIT_GRACE_SECONDS}s after SIGKILL")
+            time.sleep(POLL_SECONDS)
+    except CleanupError:
+        raise
+    except Exception as exc:
+        raise CleanupError(f"could not confirm that validator process group {proc.pid} stopped: {exc!r}") from exc
+
+
+def run_validator(root: Path, timeout: float | None = None) -> ValidationResult:
     """Run the validator against a temporary _hirmos copy.
 
-    Output is written to a temporary file instead of a pipe so many sequential
-    fixture subprocesses cannot block on captured stdout/stderr buffers.
+    Output goes to a file inside the case directory instead of a pipe, so many
+    fixture subprocesses cannot block on captured buffers. Whatever the
+    outcome, the validator's process group is terminated, the validator is
+    reaped, and the group is confirmed gone before this returns; otherwise it
+    raises CleanupError. Other errors after the start are returned as the
+    ``runner_error`` outcome, never raised.
     """
+    if timeout is None:
+        timeout = validator_timeout_seconds()
+    if STOP.event.is_set():
+        return ValidationResult("interrupted", None, "")
     output_path = root.parent / "validator-output.txt"
-    with output_path.open("w+", encoding="utf-8") as output_file:
+    with output_path.open("w+", encoding="utf-8", errors="replace") as output_file:
         try:
-            completed = subprocess.run(
+            proc = subprocess.Popen(
                 [sys.executable, str(root / "tools" / "validate.py")],
                 cwd=str(root.parent),
-                text=True,
+                stdin=subprocess.DEVNULL,
                 stdout=output_file,
                 stderr=subprocess.STDOUT,
-                timeout=30,
+                start_new_session=True,
             )
+        except OSError as exc:
+            return ValidationResult("launch_failed", None, f"could not start validator: {exc}\n")
+        outcome = "completed"
+        error = ""
+        watch = None
+        deadline = time.monotonic() + timeout
+        try:
+            watch = _ExitWatch(proc)
+            while not watch.exited():
+                if STOP.event.is_set():
+                    outcome = "interrupted"
+                    break
+                if time.monotonic() >= deadline:
+                    outcome = "timed_out"
+                    break
+                time.sleep(POLL_SECONDS)
+        except Exception:
+            outcome = "runner_error"
+            error = traceback.format_exc()
+        finally:
+            try:
+                _stop_process_group(proc, watch)
+            finally:
+                if watch is not None:
+                    watch.close()
+        try:
             output_file.seek(0)
-            return ValidationResult(completed.returncode, output_file.read())
-        except subprocess.TimeoutExpired:
-            output_file.seek(0)
-            return ValidationResult(124, output_file.read() + "\nFAIL: validator fixture subprocess timed out\n")
-
-
-def cleanup_stale_tempdirs() -> None:
-    tmp_root = Path(tempfile.gettempdir())
-    for child in tmp_root.glob("hirmos-validator-regression-*"):
-        if child.is_dir():
-            shutil.rmtree(child, ignore_errors=True)
-
-
-def make_copy() -> Path:
-    tmp = Path(tempfile.mkdtemp(prefix="hirmos-validator-regression-"))
-    target = tmp / "_hirmos"
-    shutil.copytree(
-        ROOT,
-        target,
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-    )
-    return target
+            output = output_file.read()
+        except Exception:
+            outcome, error = "runner_error", error + traceback.format_exc()
+            output = ""
+    if outcome == "runner_error":
+        return ValidationResult(outcome, None, output + error)
+    return ValidationResult(outcome, proc.returncode if outcome == "completed" else None, output)
 
 
 def read_state(root: Path) -> dict:
@@ -134,7 +426,8 @@ def write_basic_active_artifacts(root: Path) -> None:
     (session / "bootstrap" / "BOOTSTRAP_REPORT.md").write_text(_l831a_full_bootstrap())
     (session / "SESSION_SCOPE.md").write_text("# SESSION_SCOPE.md\n" + _l834_fixture_testing_posture())
     (session / "SESSION_LEDGER.md").write_text("# SESSION_LEDGER.md\n")
-    (session / "unresolved-items.md").write_text("# unresolved-items.md\n")
+    from _fixture_support import write_empty_unresolved_review_fixture
+    write_empty_unresolved_review_fixture(root)
     (session / "SESSION_SCOPE.md close verification").write_text("# SESSION_SCOPE.md close verification\n")
 
 
@@ -345,20 +638,24 @@ Implementation readiness authorized: YES
 Adopted phase progress reviewed: PASS
 Carry-forward obligations recorded: PASS
 
-## PROD-L8.31 Generated-Run Mechanical Gate Record
-Active generated-artifact validation result: PASS
-Planned IU count matches actual full IU files: YES
-Mechanical gate decision: PASS
+## PROD-L8.31 Generated-Run Mechanical Gate Record — Pass 1 ({"pre-close" if close_transaction else "implementation completion"})
+| Gate | Value |
+|---|---|
+| Active generated-artifact validation result | PASS |
+| Planned IU count matches actual full IU files | YES |
+| Mechanical gate decision: PASS / FAIL / BLOCKED | PASS |
 
 {status_report}
 {acceptance_execution}
 """)
-    (session / "unresolved-items.md").write_text("# unresolved-items.md\n")
+    from _fixture_support import write_empty_unresolved_review_fixture
+    write_empty_unresolved_review_fixture(root)
     (session / "SESSION_SCOPE.md").write_text((session / "SESSION_SCOPE.md").read_text() + f"\n\n## Phase Entry Gate Review\nWas the Phase Entry Gate status PASS? YES\n\n## Phase Progress / Carry-Forward Review\nDid the session update or verify the durable Phase Progress Pointer Index? YES\nIf phase outcome is not ACCEPTED, are carry-forward obligations recorded? {cf_review_answer}\n{acceptance_review}\n")
 
     delivery_root = root / "system" / "delivery"
     delivery_dir = delivery_root / delivery_id
     (delivery_dir / "phases").mkdir(parents=True, exist_ok=True)
+    (delivery_dir / "unresolved-items.md").write_text("# Delivery Unresolved Items\n\n## Current Checkpoint Feed\n\n### Gated delivery items\n\nNone.\n\n### Non-gating delivery assumptions\n\nNone.\n\n### Technical-review delivery items\n\nNone.\n\n## Delivery Baseline Disposition\n\n| Item ID | Classification | Decision / disposition | Reflected in delivery authority? | Evidence / pointer |\n|---|---|---|---|---|\n\n## Phase / Session Inheritance\n\n| Item ID | Affects phase/session | Required inheritance action | Session unresolved item needed? | Status |\n|---|---|---|---|---|\n")
     if include_plan:
         if use_legacy_per_delivery_plan:
             (delivery_dir / "DELIVERY_PLAN.md").write_text("# DELIVERY_PLAN.md\n\n## Legacy per-delivery plan\n")
@@ -532,7 +829,8 @@ Selected delivery shape: SINGLE_SESSION_WITH_IMPLEMENTATION_UNITS
 Single-session safety justification: fixture bounded scope.
 """ + _l834_fixture_testing_posture())
     (session / "SESSION_LEDGER.md").write_text("# SESSION_LEDGER.md\n\n## Runtime Route Record\nSelected route: SINGLE_SESSION_WITH_IMPLEMENTATION_UNITS\n\n## Continuation Pass Register\n\n| Pass | Command | Type | Result |\n|---:|---|---|---|\n| 1 | hirmos continue | VALIDATION_ONLY | PASS |\n")
-    (session / "unresolved-items.md").write_text("# unresolved-items.md\n")
+    from _fixture_support import write_empty_unresolved_review_fixture
+    write_empty_unresolved_review_fixture(root)
 
 
 def mutate_delivery_missing_delivery_scope(root: Path) -> None:
@@ -670,9 +968,35 @@ def mutate_delivery_baseline_without_session_scope_passes(root: Path) -> None:
     (session / "SESSION_LEDGER.md").write_text("# SESSION_LEDGER.md\n\nCurrent focus: delivery_baseline\nActive authority: _hirmos/system/delivery/fixture-delivery/DELIVERY_SCOPE.md\nCheckpoint: Delivery Baseline — Review or Change\n")
     delivery = root / "system" / "delivery" / "fixture-delivery"
     delivery.mkdir(parents=True, exist_ok=True)
-    (root / "system" / "delivery" / "DELIVERY_PLAN.md").write_text("# DELIVERY_PLAN.md\n\nDelivery Index\n")
+    (root / "system" / "delivery" / "DELIVERY_PLAN.md").write_text(
+        "# DELIVERY_PLAN.md\n\n## Delivery Index\n\n| Delivery ID | Name | Status | Scope file |\n|---|---|---|---|\n"
+        "| fixture-delivery | Fixture delivery | READY_FOR_BASELINE_REVIEW | _hirmos/system/delivery/fixture-delivery/DELIVERY_SCOPE.md |\n")
+    # A ready candidate has current navigation, not accepted outcomes. The
+    # old synthetic fixture accidentally retained the idle seed here.
+    css = root / "system/accepted-state/CURRENT_SYSTEM_STATE.md"
+    body = css.read_text()
+    before, rest = body.split("## 2. Current Governance Context", 1)
+    context, after = rest.split("## 3. Accepted-State Navigation", 1)
+    for key, value in {
+        "Delivery governance active": "NO",
+        "Active delivery ID": "none",
+        "Active delivery scope": "none",
+        "Active phase": "none",
+        "Active phase lifecycle status": "NOT_APPLICABLE",
+        "Active phase type": "NOT_APPLICABLE",
+        "Active session scope": "none",
+        "Session unresolved register": "none",
+        "Delivery roadmap": "`_hirmos/system/delivery/DELIVERY_PLAN.md`",
+        "Delivery unresolved register": "`_hirmos/system/delivery/fixture-delivery/unresolved-items.md`",
+        "Next recommended delivery": "fixture-delivery",
+        "Next recommended delivery scope": "`_hirmos/system/delivery/fixture-delivery/DELIVERY_SCOPE.md`",
+        "Next governed command": "`hirmos continue`",
+    }.items():
+        context, n = re.subn(r"(?m)^\| " + re.escape(key) + r" \|[^\n]*$", f"| {key} | {value} | Fixture candidate navigation only |", context)
+        assert n == 1, key
+    css.write_text(before + "## 2. Current Governance Context" + context + "## 3. Accepted-State Navigation" + after)
     (delivery / "DELIVERY_SCOPE.md").write_text("# DELIVERY_SCOPE.md\n\nStatus: READY_FOR_BASELINE_REVIEW\n\n## Phase Plan / Phase Coverage Plan\n\n| Phase | Purpose | Delivery requirements covered | Design areas covered | Production gates covered | Entry condition | Exit condition | Status | Phase file |\n|---|---|---|---|---|---|---|---|---|\n| PHASE-01 | Test | REQ-01 | DD-01 | Gate | Accepted delivery baseline | Done | planned | not instantiated |\n\n## Delivery Coverage Self-Check\n\n- All in-scope delivery requirements assigned to one or more phases: YES\n- All required design/engineering decisions assigned to one or more phases: YES\n- All production-shaped gates assigned to delivery-level or phase-level evidence: YES\n- No future concrete `PHASE-xx.md` paths referenced unless the files exist: YES\n")
-    (delivery / "unresolved-items.md").write_text("# Delivery Unresolved Items\n\n## Current Checkpoint Feed\n\n### Gated delivery items\n\nNone.\n\n### Non-gating delivery assumptions\n\nNone.\n\n### Technical-review delivery items\n\nNone.\n")
+    (delivery / "unresolved-items.md").write_text("# Delivery Unresolved Items\n\n## Current Checkpoint Feed\n\n### Gated delivery items\n\nNone.\n\n### Non-gating delivery assumptions\n\nNone.\n\n### Technical-review delivery items\n\nNone.\n\n## Delivery Baseline Disposition\n\n| Item ID | Classification | Decision / disposition | Reflected in delivery authority? | Evidence / pointer |\n|---|---|---|---|---|\n\n## Phase / Session Inheritance\n\n| Item ID | Affects phase/session | Required inheritance action | Session unresolved item needed? | Status |\n|---|---|---|---|---|\n")
 
 
 def mutate_delivery_baseline_with_session_scope_fails(root: Path) -> None:
@@ -706,12 +1030,35 @@ def mutate_phase_entry_gate_table_only_fails(root: Path) -> None:
     write_delivery_artifacts(root, entry_criteria_scalar=False)
 
 
+def write_ready_session_navigation_fixture(root: Path) -> None:
+    """Populate current navigation, not accepted outcomes, in ready fixtures."""
+    css = root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md'
+    state = read_state(root)
+    for key, value in (
+        ('Active session scope', '`_hirmos/session/SESSION_SCOPE.md`'),
+        ('Session unresolved register', '`_hirmos/session/unresolved-items.md`'),
+        ('Next governed command', '`'+state['recommended_next_command']+'`'),
+    ):
+        i1c_set(css, key, value)
+    if state.get('active_phase'):
+        i1c_set(css, 'Active phase', '`'+state['active_phase']+'`')
+    text = css.read_text()
+    for kind, rel in (('Session Authorities', 'SESSION_SCOPE.md'), ('Evidence Sources', 'EVIDENCE.md'), ('Design Sources', 'DESIGN.md')):
+        if not (root / 'session' / rel).is_file():
+            continue
+        text, count = re.subn(r'(?m)^\| ' + kind + r' \| none \|[^\n]*$',
+            f'| {kind} | {state["session_id"]} | active | `_hirmos/session/{rel}` | Fixture current source |', text)
+        assert count == 1, kind
+    css.write_text(text)
+
+
 def mutate_phase_session_baseline_fresh_ledger_passes(root: Path) -> None:
     write_delivery_artifacts(root, stale_post_continue_ledger=False, delivery_plan_current_phase_none=False)
     state = read_state(root)
     state["session_focus"] = "phase_session_baseline"
     state["active_phase"] = "_hirmos/system/delivery/fixture-delivery/phases/PHASE-01.md"
     write_state(root, state)
+    write_ready_session_navigation_fixture(root)
 
 
 def mutate_phase_session_baseline_stale_routing_log_fails(root: Path) -> None:
@@ -720,6 +1067,7 @@ def mutate_phase_session_baseline_stale_routing_log_fails(root: Path) -> None:
     state["session_focus"] = "phase_session_baseline"
     state["active_phase"] = "_hirmos/system/delivery/fixture-delivery/phases/PHASE-01.md"
     write_state(root, state)
+    write_ready_session_navigation_fixture(root)
 
 
 def mutate_phase_session_baseline_stale_delivery_plan_current_phase_fails(root: Path) -> None:
@@ -728,6 +1076,7 @@ def mutate_phase_session_baseline_stale_delivery_plan_current_phase_fails(root: 
     state["session_focus"] = "phase_session_baseline"
     state["active_phase"] = "_hirmos/system/delivery/fixture-delivery/phases/PHASE-01.md"
     write_state(root, state)
+    write_ready_session_navigation_fixture(root)
 
 
 def mutate_delivery_baseline_active_wording_fails(root: Path) -> None:
@@ -921,7 +1270,7 @@ def _l831a_full_bootstrap() -> str:
     return "\n".join(lines) + "\n"
 
 
-def _l831a_write_generated_session(root: Path, name: str = "2026-01-02-l831a-fixture", *, bootstrap: str | None = None, scope: str = "", execution: str = "", iu_bodies: list[str] | None = None) -> Path:
+def _l831a_write_generated_session(root: Path, name: str = "2026-01-02-l831a-fixture", *, bootstrap: str | None = None, scope: str = "", execution: str = "", iu_bodies: list[str] | None = None, continuation_pass: int = 0) -> Path:
     sess = root / "system" / "history" / "sessions" / name
     (sess / "bootstrap").mkdir(parents=True, exist_ok=True)
     (sess / "implementation-units").mkdir(parents=True, exist_ok=True)
@@ -930,6 +1279,7 @@ def _l831a_write_generated_session(root: Path, name: str = "2026-01-02-l831a-fix
         "status": "archived",
         "session_id": name,
         "lifecycle_stage": "implementation_complete" if "implementation_complete" in execution.lower() else "implementation_readiness",
+        "continuation_pass": continuation_pass,
         "created_at": "2026-01-02T00:00:00Z",
         "updated_at": "2026-01-02T00:10:00Z",
         "run_context": {"run_started_at_utc": "2026-01-02T00:00:00Z", "source": "fixture"},
@@ -964,9 +1314,12 @@ Contract sealed before material edits: YES
 
 
 
-def _l832k_full_iu() -> str:
+def _full_fixture_iu(
+    *, label: str = "L8.32K",
+    unit_result: str = "PASS — Evidence: active gate validator result PASS and fixture validation output.",
+) -> str:
     sections = [
-        "# IU-01 — L8.32K Fixture Implementation Unit",
+        f"# IU-01 — {label} Fixture Implementation Unit",
         "",
         "## PROD-L8.21 Minimum IU Contract",
         "",
@@ -976,7 +1329,7 @@ def _l832k_full_iu() -> str:
         "",
         "## Unit Scope / Authority",
         "### Objective",
-        "Implement the L8.32K fixture behavior.",
+        f"Implement the {label} fixture behavior.",
         "### Source Scope",
         "- SR-01 from SESSION_SCOPE.md",
         "### In Scope",
@@ -1037,7 +1390,7 @@ def _l832k_full_iu() -> str:
         "### Claim Reconciliation",
         "- Pending.",
         "### Unit Result",
-        "Unit Result: PASS — Evidence: active gate validator result PASS and fixture validation output.",
+        f"Unit Result: {unit_result}",
         "",
         "## Retries",
         "- None.",
@@ -1062,6 +1415,56 @@ def mutate_l831_planned_ius_no_files_fails(root: Path) -> None:
         scope="# SESSION_SCOPE.md\n\n## PROD-L8.31 Planned IU Count Gate\nImplementation units required: YES\nPlanned IU count: 3\nImplementation may begin before full IU artifacts exist: NO\n",
         execution="# SESSION_LEDGER.md\n\nIU mode / IU planned: YES\nPlanned IU count: 3\n",
     )
+
+
+def mutate_l831_initial_iu_baseline(root: Path) -> None:
+    mutate_single_session_not_applicable_readiness(root)
+    state = read_state(root)
+    state["continuation_pass"] = 0
+    state["session_focus"] = "session_baseline"
+    state["active_authority"] = "_hirmos/session/SESSION_SCOPE.md"
+    write_state(root, state)
+    scope = root / "session/SESSION_SCOPE.md"
+    scope.write_text(scope.read_text() + """
+## Session Identity
+- Scope status: UNDER_BASELINE_REVIEW
+
+## Authorized Scope / Outcome
+- Baseline acceptance authority recorded: PENDING
+
+## IU Planning
+- Implementation units required: YES
+- Planned IU count: 4
+- Phase acceptance may be claimed by this session: NO (no phases)
+""")
+    (root / "session/SESSION_LEDGER.md").write_text("""# Session Ledger
+
+## Start / Baseline Pre-Edit Gate
+| Gate | Status | Authority source | Evidence pointer |
+|---|---|---|---|
+| BASELINE_ACCEPTED_OR_AMENDED | PENDING | user continuation | proposed scope |
+| PRE_MATERIAL_EDIT_GATE | PENDING | later authority | proposed scope |
+
+## IU Planning / IU Execution Boundary Record
+| Gate | Status |
+|---|---|
+| IU_PLANNING_COMPLETE | PENDING |
+| IU_EXECUTION_AUTHORIZED | PENDING |
+
+## Material Edit Start Record
+- Status: NOT_STARTED
+""")
+    from _fixture_support import write_empty_unresolved_review_fixture
+    write_empty_unresolved_review_fixture(root)
+    write_ready_session_navigation_fixture(root)
+
+
+def mutate_l831_claimed_plan_without_iu_files(root: Path) -> None:
+    mutate_l831_initial_iu_baseline(root)
+    ledger = root / "session/SESSION_LEDGER.md"
+    ledger.write_text(ledger.read_text().replace(
+        "| IU_PLANNING_COMPLETE | PENDING |", "| IU_PLANNING_COMPLETE | PASS |"
+    ))
 
 
 def mutate_l831_thin_ius_fail(root: Path) -> None:
@@ -1101,7 +1504,7 @@ def mutate_l831_lifecycle_claim_without_active_validation_fails(root: Path) -> N
     _l831a_write_generated_session(
         root,
         name="2026-01-02-l831a-no-active-validation",
-        execution="# SESSION_LEDGER.md\n\nimplementation_complete\n\n## PROD-L8.31 Generated-Run Mechanical Gate Record\nMechanical gate decision: PASS\n",
+        execution="# SESSION_LEDGER.md\n\nimplementation_complete\n\n## PROD-L8.31 Generated-Run Mechanical Gate Record — Pass 0 (pre-close)\n| Gate | Value |\n|---|---|\n| Mechanical gate decision: PASS / FAIL / BLOCKED | PASS |\n",
     )
 
 
@@ -1139,7 +1542,7 @@ IU Set Coverage Map
 Timestamp: 2026-01-02T00:02:00Z
 Files/areas about to be edited: app/fixture.ts
 """,
-        iu_bodies=[_l832k_full_iu()],
+        iu_bodies=[_full_fixture_iu()],
     )
 
 
@@ -1172,12 +1575,12 @@ IU Set Coverage Map
 Active generated-artifact validation result: PASS
 implementation_complete
 """,
-        iu_bodies=[_l832k_full_iu()],
+        iu_bodies=[_full_fixture_iu()],
     )
 
 
 def mutate_l832k_authorized_material_transition_passes(root: Path) -> None:
-    _l831a_write_generated_session(
+    sess = _l831a_write_generated_session(
         root,
         name="2026-01-02-l832k-authorized-transition",
         scope="# SESSION_SCOPE.md\n\n## 1. Session Identity\n\n- Scope status: ACCEPTED\n\n## 3. Authorized Scope / Outcome\n\n- Baseline acceptance authority recorded: YES\n- Material project/source edit authorization: REQUIRES_IU_EXECUTION_AUTHORIZATION\n\nImplementation units required: YES\nPlanned IU count: 1\n",
@@ -1192,6 +1595,13 @@ def mutate_l832k_authorized_material_transition_passes(root: Path) -> None:
 | Pass | Command | Pass type | Scope effect | SESSION_SCOPE.md impact | Artifacts updated | Evidence pointer | Result | Next governed command |
 |---:|---|---|---|---|---|---|---|---|
 | 1 | hirmos continue | ACCEPTANCE_ONLY | BASELINE_ACCEPTED | BASELINE_ACCEPTED | SESSION_SCOPE.md SESSION_LEDGER.md | fixture | PASS | hirmos continue |
+| 2 | hirmos continue | IU_EXECUTION_AUTHORIZATION | NO_SCOPE_CHANGE | NO_SCOPE_CHANGE | SESSION_LEDGER.md | User authorization to begin IU execution | PASS | hirmos continue |
+
+## IU Planning / IU Execution Boundary Record
+| Gate | Required before | Status | Authority source | Evidence pointer | Next allowed transition |
+|---|---|---|---|---|---|
+| IU_PLANNING_COMPLETE | before IU plan review checkpoint | PASS | implementation-units/IU-01.md | validation PASS | pause for IU Plan Review |
+| IU_EXECUTION_AUTHORIZED | before material project/source edits | PASS | user accepted IU plan + sealed IU files | Continuation Pass Register pass 2 | implementation execution may start |
 
 ## PROD-L8.24 Pre-Execution Ledger Enforcement
 
@@ -1234,12 +1644,20 @@ Authorization pointer: Pre-Material-Edit Ledger Row
 
 Implementation complete
 
-## PROD-L8.31 Generated-Run Mechanical Gate Record
-Mechanical gate decision: PASS
-Planned IU count matches actual full IU files: PASS
+## PROD-L8.31 Generated-Run Mechanical Gate Record — Pass 2 (pre-close)
+| Gate | Value |
+|---|---|
+| Active generated-artifact validation result | PASS |
+| Mechanical gate decision: PASS / FAIL / BLOCKED | PASS |
 """,
-        iu_bodies=[_l832k_full_iu()],
+        iu_bodies=[_full_fixture_iu()], continuation_pass=2,
     )
+    state_path = sess / "SESSION_STATE.json"
+    state = json.loads(state_path.read_text())
+    state["lifecycle_stage"] = "closed"
+    state_path.write_text(json.dumps(state, indent=2) + "\n")
+    pre_close = {**state, "status": "active", "lifecycle_stage": "close_ready"}
+    (sess / "PRE_CLOSE_SESSION_STATE.json").write_text(json.dumps(pre_close, indent=2) + "\n")
 
 def mutate_l831_approved_carry_forward_without_source_fails(root: Path) -> None:
     cf = root / "system" / "accepted-state" / "CARRY_FORWARD.md"
@@ -1268,9 +1686,417 @@ Delivery accepted: yes
 Next recommended phase: TBD
 """)
 
+def _shipped_bootstrap_report(root: Path) -> str:
+    template = root / "core/templates/session/bootstrap/BOOTSTRAP_REPORT.md"
+    return (
+        template.read_text()
+        .replace("PENDING / PASSED / FAILED", "PASSED", 1)
+        .replace("PRECHECK_PASS / PRECHECK_WARNING / PRECHECK_BLOCKER", "PRECHECK_PASS", 1)
+        .replace("<question summary>", "Fixture question")
+        .replace("- Answer:\n", "- Answer: Fixture answer.\n")
+        .replace("- Source:\n", "- Source: _hirmos/core/bootstrap.md\n")
+        .replace("- Answer basis:\n", "- Answer basis: ANSWERED_FROM_CORE_PROTOCOLS\n")
+    )
+
+
+def _shipped_scope_coverage(root: Path) -> str:
+    template = root / "core/templates/session/SESSION_SCOPE.md"
+    coverage_fields = [
+        line.split(" | ", 1)[0]
+        for line in template.read_text().splitlines()
+        if line.startswith(("- Answer:", "- Phase adoption coverage result:", "- Coverage result:", "- Satisfaction result:"))
+        and ": YES | NO | PARTIAL" in line
+    ]
+    if len(coverage_fields) != 3:
+        raise ValueError("expected three scope coverage and satisfaction fields")
+    return "\n".join(coverage_fields)
+
+
+def mutate_shipped_bootstrap_and_scope_pass(root: Path) -> None:
+    mutate_single_session_not_applicable_readiness(root)
+    session = root / "session"
+    (session / "bootstrap/BOOTSTRAP_REPORT.md").write_text(_shipped_bootstrap_report(root))
+    scope = session / "SESSION_SCOPE.md"
+    scope.write_text(scope.read_text() + "\n" + _shipped_scope_coverage(root) + "\n")
+
+
+def mutate_shipped_bootstrap_missing_answer(root: Path) -> None:
+    mutate_shipped_bootstrap_and_scope_pass(root)
+    report = root / "session/bootstrap/BOOTSTRAP_REPORT.md"
+    text = report.read_text()
+    start = text.index("\nQ16.")
+    end = text.index("\nIf current artifacts", start)
+    report.write_text(text[:start] + text[end:])
+
+
+def mutate_shipped_bootstrap_forbidden_shortcut(root: Path) -> None:
+    mutate_shipped_bootstrap_and_scope_pass(root)
+    report = root / "session/bootstrap/BOOTSTRAP_REPORT.md"
+    report.write_text(report.read_text().replace("Fixture answer.", "See prior session.", 1))
+
+
+def mutate_shipped_bootstrap_missing_source(root: Path) -> None:
+    mutate_shipped_bootstrap_and_scope_pass(root)
+    report = root / "session/bootstrap/BOOTSTRAP_REPORT.md"
+    report.write_text(report.read_text().replace("- Source: _hirmos/core/bootstrap.md\n", "", 1))
+
+
+def mutate_shipped_bootstrap_invalid_basis(root: Path) -> None:
+    mutate_shipped_bootstrap_and_scope_pass(root)
+    report = root / "session/bootstrap/BOOTSTRAP_REPORT.md"
+    report.write_text(report.read_text().replace(
+        "- Answer basis: ANSWERED_FROM_CORE_PROTOCOLS",
+        "- Answer basis: INVALID_FIXTURE_BASIS",
+        1,
+    ))
+
+
+def write_shipped_delivery_artifacts(root: Path, *, phase: bool = True, **kwargs) -> None:
+    write_delivery_artifacts(root, **kwargs)
+    template = (root / "core/templates/session/SESSION_SCOPE.md").read_text()
+
+    def fill_section(heading: str, next_heading: str, fields: dict[str, str]) -> str:
+        start = template.index(heading)
+        end = template.index(next_heading, start)
+        block = template[start:end]
+        for label, value in fields.items():
+            block, count = re.subn(rf"(?m)^- {re.escape(label)}:[^\n]*$", f"- {label}: {value}", block)
+            assert count == 1, label
+        return block
+
+    delivery = "_hirmos/system/delivery/fixture-delivery"
+    phase_path = f"{delivery}/phases/PHASE-01.md"
+    scope = root / "session/SESSION_SCOPE.md"
+    # Use the shipped routing and adoption sections. Keep the fixture's
+    # unrelated testing posture and phase review evidence intact.
+    original = scope.read_text()
+    rest = original[original.index("## Phase Entry Gate Evidence"):]
+    scope.write_text("# Session Scope\n\n" + fill_section(
+        "## 6. Delivery Shape Decision", "## 7. Production-Shaped Engineering Gate",
+        {"Shape": "MULTI_SESSION_DELIVERY_WITH_PHASE_FILES" if phase else "MULTI_SESSION_DELIVERY"},
+    ) + fill_section(
+        "### Active Durable Phase Adoption", "### Phase Entry Gate Evidence",
+        {"Adoption status": "ADOPTED" if phase else "NOT_APPLICABLE",
+         "Phase adoption coverage result": "YES" if phase else "NOT_APPLICABLE"},
+    ) + fill_section(
+        "## Delivery-Governed Adoption", "## Implementation Shape Preview Reconciliation",
+        {"Delivery scope": f"`{delivery}/DELIVERY_SCOPE.md`",
+         "Active phase": f"`{phase_path}`" if phase else "NOT_APPLICABLE"},
+    ) + rest)
+    state = read_state(root)
+    state.update(
+        session_focus="implementation" if kwargs.get("close_transaction") else (
+            "phase_session_baseline" if phase else "session_baseline"
+        ),
+        active_delivery_id="fixture-delivery",
+        active_delivery_scope=f"{delivery}/DELIVERY_SCOPE.md",
+        active_phase=phase_path if phase else None,
+    )
+    write_state(root, state)
+    if not kwargs.get("close_transaction"):
+        write_ready_session_navigation_fixture(root)
+    if not phase:
+        (root / "system/delivery/fixture-delivery/phases/PHASE-01.md").unlink()
+        css = root / "system/accepted-state/CURRENT_SYSTEM_STATE.md"
+        css.write_text(css.read_text().replace(f"Active phase: {phase_path}", "Active phase: none"))
+
+
+def mutate_shipped_phase_missing_adopted_pointer(root: Path) -> None:
+    write_shipped_delivery_artifacts(root)
+    scope = root / "session/SESSION_SCOPE.md"
+    scope.write_text(scope.read_text().replace(
+        "- Active phase: `_hirmos/system/delivery/fixture-delivery/phases/PHASE-01.md`",
+        "- Active phase:",
+    ))
+
+
+def mutate_shipped_phase_multiple_adopted_pointers(root: Path) -> None:
+    write_shipped_delivery_artifacts(root)
+    scope = root / "session/SESSION_SCOPE.md"
+    phase = "_hirmos/system/delivery/fixture-delivery/phases/PHASE-01.md"
+    other = phase.replace("PHASE-01.md", "PHASE-02.md")
+    scope.write_text(scope.read_text().replace(
+        f"- Active phase: `{phase}`", f"- Active phase: `{phase}` and `{other}`"
+    ))
+
+
+def mutate_shipped_phase_contradictory_machine_pointer(root: Path) -> None:
+    write_shipped_delivery_artifacts(root)
+    state = read_state(root)
+    state["active_phase"] = state["active_phase"].replace("PHASE-01.md", "PHASE-02.md")
+    write_state(root, state)
+
+
+def mutate_shipped_phase_route_from_state(root: Path) -> None:
+    write_shipped_delivery_artifacts(root, phase_status="BLOCKED")
+    scope = root / "session/SESSION_SCOPE.md"
+    scope.write_text(scope.read_text().replace("- Shape: MULTI_SESSION_DELIVERY_WITH_PHASE_FILES",
+                                               "- Shape:"))
+    state = read_state(root)
+    state["session_focus"] = "implementation"
+    write_state(root, state)
+
+
+def mutate_shipped_scope_delivery_without_paths(root: Path) -> None:
+    mutate_shipped_bootstrap_and_scope_pass(root)
+    scope = root / "session/SESSION_SCOPE.md"
+    scope.write_text(scope.read_text().replace(
+        "Delivery governance active: NOT_APPLICABLE",
+        "Delivery governance active: YES\n\n## Active Durable Phase Adoption\nAdoption status: ADOPTED",
+    ))
+
+
+def mutate_shipped_iu_unit_result_passes(root: Path) -> None:
+    mutate_l832k_authorized_material_transition_passes(root)
+    session = root / "system/history/sessions/2026-01-02-l832k-authorized-transition"
+    template = root / "core/templates/session/implementation-units/IU.md"
+    iu = session / "implementation-units/IU-01.md"
+    # Reuse the authorized completed-session fixture and instantiate the
+    # shipped Unit Result section inside its existing Unit Review.
+    unit_result = template.read_text().split("### Unit Result\n", 1)[1].split("## 6. Retries", 1)[0]
+    unit_result = unit_result.replace("- Unit Result:\n", "- Unit Result: PASS\n")
+    body = iu.read_text()
+    start = body.index("### Unit Result\n") + len("### Unit Result\n")
+    end = body.index("## Retries", start)
+    iu.write_text(body[:start] + unit_result + body[end:])
+
+
+def mutate_shipped_iu_missing_unit_result(root: Path) -> None:
+    mutate_shipped_iu_unit_result_passes(root)
+    iu = root / "system/history/sessions/2026-01-02-l832k-authorized-transition/implementation-units/IU-01.md"
+    iu.write_text(iu.read_text().replace("- Unit Result: PASS\n", "- Unit Result:\n"))
+
+
 # retained marker: accepted-state index reappears
+# IMP-01 I1b: the same words are legitimate project evidence and defects in
+# framework doctrine. Build the forbidden tokens only in disposable fixtures.
+def i1b_marker_text():
+    return '\n'.join([
+        'legacy-' + 'compatible', 'SESSION_' + 'CONTRACT.md',
+        'src/core/' + 'runtime/scheduler.py', 'old' + '.packet' + '.md',
+        'reference to _' + 'internal/notes', 'source at _' + 'workspace/reference',
+        'canonical surfaced-' + 'output hashes', 'Menu' + 'Gen',
+    ]) + '\n'
+
+
+def i1b_consumer_text(root: Path) -> None:
+    mutate_l831_initial_iu_baseline(root)
+    marker = '\n## Historical comparison / project vocabulary\n\n' + i1b_marker_text()
+    for rel in ('session/SESSION_SCOPE.md', 'session/SESSION_LEDGER.md',
+                'system/accepted-state/CURRENT_SYSTEM_STATE.md', 'system/accepted-state/CARRY_FORWARD.md',
+                'inputs/README.md', 'inputs/uploads/README.md'):
+        p = root / rel
+        p.write_text(p.read_text() + marker)
+    # Unreconciled inputs can even contain instructions from another framework.
+    (root / 'inputs/references/old-method.md').write_text(marker)
+    d = root / 'system/delivery/source-notes'; d.mkdir(parents=True)
+    (d / 'notes.md').write_text(marker)
+    h = root / 'system/history/source-notes.md'; h.write_text(marker)
+
+
+def i1b_independent_extension_text(root: Path, *, invalid=False) -> None:
+    src = root / 'extensions/design-agent'
+    dst = root / 'extensions/fixture-independent'
+    cap = 'fixture-req'
+    dst.mkdir()
+    (dst / 'entrypoints').mkdir()
+    (dst / 'entrypoints/default.md').write_text((src / 'entrypoints/default.md').read_text() + '\n' + i1b_marker_text())
+    ext = json.loads((src / 'extension.json').read_text())
+    ext.update(id='fixture-independent', capabilities=[cap])
+    (dst / 'extension.json').write_text(json.dumps(ext))
+    old = src / 'capabilities/requirements-design'
+    new = dst / 'capabilities' / cap
+    shutil.copytree(old, new)
+    manifest = json.loads((new / 'capability.json').read_text())
+    manifest.update(id='not-the-directory' if invalid else cap, extension='fixture-independent')
+    (new / 'capability.json').write_text(json.dumps(manifest))
+    entry = new / 'entrypoints/default.md'
+    entry.write_text(entry.read_text() + '\n' + i1b_marker_text())
+
+
+def i1b_framework_marker(root: Path, marker: str) -> None:
+    # Extra doctrine file: the static checks must still examine it.
+    (root / 'core/protocol/fixture-doctrine.md').write_text(marker + '\n')
+
+
+def i1b_cf_row(root: Path, source: str, *, second_missing=False, detached=False) -> None:
+    cf = root / 'system/accepted-state/CARRY_FORWARD.md'
+    text = cf.read_text()
+    original = '| none | none | none | none | none | none | none | none | none | none |'
+    row = '| CF-20261203-001 | risk | owner | Verify deployment | test evidence | fixture-session | CF-01 | fixture-session:CF-01 | ' + source + ' | ACTIVE |'
+    if second_missing:
+        row += '\n| CF-20261203-002 | risk | owner | Verify backup | log | fixture-session | CF-02 | fixture-session:CF-02 | none | ACTIVE |'
+    assert text.count(original) == 1
+    cf.write_text(text.replace(original, ('\n' if detached else '') + row))
+
+
+def i1b_cf_examples_only(root: Path) -> None:
+    i1b_cf_row(root, 'TBD')
+    cf = root / 'system/accepted-state/CARRY_FORWARD.md'
+    cf.write_text(cf.read_text() + '\n## Examples\n\nDirect user response approving deferral\n\n```text\nApproval / deferral source: invented sample\n```\n')
+
+
+def i1b_cf_instruction_only(root: Path) -> None:
+    cf = root / 'system/accepted-state/CARRY_FORWARD.md'
+    cf.write_text(cf.read_text().replace('## Active Carry-Forward Register','## Example Active Carry-Forward Register',1))
+
+
+def i1b_static_protocol_missing(root: Path) -> None:
+    p = root / 'core/protocol/CLOSE_ARCHIVE_AND_ACCEPTED_STATE.md'
+    p.write_text(p.read_text().replace('Removal / Resolution Concordance Rule', 'Removal Rule'))
+
+
+def i1b_inputs_readme_consumer_edit(root: Path) -> None:
+    (root / 'inputs/README.md').write_text('Project-supplied input index.\n')
+
+
+# I1c fixtures exercise the shipped navigation shape. Historical full close
+# transactions are replayed separately using their original evidence.
+def i1c_set(css, field, new):
+    pattern = rf'(?m)^(\| {re.escape(field)} \| )[^|\n]*(\|[^\n]*)$'
+    updated, count = re.subn(pattern, lambda m: m[1] + new + ' ' + m[2], css.read_text(), count=1)
+    assert count == 1, field
+    css.write_text(updated)
+
+
+def i1c_archive(root, sid, verdict='ACCEPTED', *, accepted_pointer=False, date='2026-01-02', applied=None):
+    css = root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md'
+    archive = root / 'system/history/sessions' / sid
+    archive.mkdir(parents=True, exist_ok=True)
+    rel = f'_hirmos/system/history/sessions/{sid}'
+    eligible = 'YES' if accepted_pointer else 'NO'
+    applied = applied or ('YES' if verdict == 'ACCEPTED' else 'NO')
+    (archive / 'SESSION_SCOPE.md').write_text('# Archived scope\n')
+    (archive / 'ARCHIVE_MANIFEST.md').write_text(f'''# Archive manifest
+
+## Archive Identity
+| Field | Value |
+|---|---|
+| Session ID | {sid} |
+| Archive date | {date} |
+
+## Accepted-State Application
+| Outcome class | Applied to accepted state? |
+|---|---|
+| Accepted outcomes | {applied} |
+
+## Final Archive Verdict
+| Field | Value |
+|---|---|
+| Archive manifest verdict | {verdict} |
+| Latest archive pointer eligible for CURRENT_SYSTEM_STATE.md | {eligible} |
+''')
+    s = css.read_text()
+    history = f'| {date} | {sid} | single-session | {"CLOSED_ACCEPTED" if verdict == "ACCEPTED" else verdict} | `{rel}/SESSION_SCOPE.md` | `{rel}/ARCHIVE_MANIFEST.md` | Scoped outcome recorded |\n'
+    s = s.replace('| none | none | none | none | none | none | No governed work recorded |\n', '')
+    s = s.replace('\n\nLedger rules:', '\n'+history+'\nLedger rules:')
+    css.write_text(s)
+    if accepted_pointer:
+        for key, val in [('State version','1'), ('Last updated by session',sid), ('Last accepted close archive', f'`{rel}/`'), ('Last accepted session/archive',f'`{rel}/`'), ('Session ID',sid), ('Archive path', f'`{rel}/`'), ('Archive manifest',f'`{rel}/ARCHIVE_MANIFEST.md`'), ('Current system state version','1'), ('Accepted outcomes summary','Scoped result with traceable evidence')]:
+            i1c_set(css, key, val)
+    return css
+
+
+def i1c_mutate(root, case):
+    css = root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md'
+    if case == 'legacy seed':
+        shutil.copyfile(root / 'core/templates/system/CURRENT_SYSTEM_STATE.md', css)
+        return
+    if case == 'delivery persists':
+        delivery = root / 'system/delivery/next-work'
+        delivery.mkdir(parents=True)
+        (delivery / 'DELIVERY_SCOPE.md').write_text('# Delivery scope\nAuthority status: BASELINED\n')
+        (delivery.parent / 'DELIVERY_PLAN.md').write_text('# Delivery plan\n')
+        i1c_set(css,'Delivery governance active','YES')
+        i1c_set(css,'Active delivery ID','next-work')
+        i1c_set(css,'Active delivery scope','`_hirmos/system/delivery/next-work/DELIVERY_SCOPE.md`')
+        i1c_set(css,'Delivery roadmap','`_hirmos/system/delivery/DELIVERY_PLAN.md`')
+        return
+    if case == 'fresh stale pointer':
+        i1c_set(css,'Active session scope','`_hirmos/session/SESSION_SCOPE.md`')
+        return
+    if case == 'fresh wrong command':
+        i1c_set(css,'Next governed command','`hirmos continue`')
+        return
+    if case == 'first partial':
+        i1c_archive(root,'partial-1','PARTIAL')
+        return
+    css = i1c_archive(root,'accepted-1',accepted_pointer=True)
+    if case == 'accepted':
+        return
+    if case == 'detached history':
+        css.write_text(css.read_text().replace('| 2026-01-02 | accepted-1 |','\n| 2026-01-02 | accepted-1 |',1))
+        return
+    if case == 'later rejected':
+        i1c_archive(root,'abort-2','ABORT_HISTORY_ONLY', date='2026-01-03')
+        return
+    if case == 'later partial':
+        i1c_archive(root,'partial-2','PARTIAL',date='2026-01-03')
+        return
+    if case == 'later partial applied':
+        i1c_archive(root,'partial-2','PARTIAL',accepted_pointer=True,date='2026-01-03',applied='YES')
+        return
+    if case in ('two accepted','stale latest'):
+        old = css.read_text()
+        i1c_archive(root,'accepted-2',accepted_pointer=True,date='2026-01-03')
+        if case == 'stale latest':
+            now = css.read_text()
+            start = old.index('## 4. Accepted State Summary')
+            css.write_text(old[:start] + now[now.index('## 4. Accepted State Summary'):])
+        return
+    if case == 'wrong archive':
+        i1c_set(css,'Last accepted session/archive','`_hirmos/system/history/sessions/missing/`')
+    elif case == 'wrong manifest':
+        i1c_set(css,'Archive manifest','`_hirmos/system/history/sessions/accepted-1/SESSION_SCOPE.md`')
+    elif case == 'missing history':
+        css.write_text(re.sub(r'(?m)^\| 2026-01-02 \| accepted-1[^\n]*\n','',css.read_text()))
+    elif case == 'missing source':
+        css.write_text(css.read_text().replace('`_hirmos/system/history/sessions/accepted-1/SESSION_SCOPE.md`','none'))
+    elif case == 'seed after close':
+        shutil.copyfile(root / 'core/templates/system/CURRENT_SYSTEM_STATE.md',css)
+    elif case == 'examples only':
+        css.write_text('```markdown\n'+css.read_text()+'\n```\n')
+    elif case == 'duplicate field':
+        css.write_text(css.read_text().replace('| Active session scope | none | |','| Active session scope | none | |\n| Active session scope | `_hirmos/session/SESSION_SCOPE.md` | |',1))
+    elif case == 'bad index reference':
+        css.write_text(css.read_text().replace('| Archive Sources | none | not yet created | none |','| Archive Sources | accepted-1 | archived | `_hirmos/system/history/sessions/missing/ARCHIVE_MANIFEST.md` |',1))
+    elif case == 'partial full claim':
+        i1c_archive(root,'partial-2','PARTIAL',date='2026-01-03')
+        css.write_text(css.read_text().replace('| partial-2 | single-session | PARTIAL |','| partial-2 | single-session | CLOSED_ACCEPTED |'))
+    elif case == 'wrong archive identity':
+        p = root / 'system/history/sessions/accepted-1/ARCHIVE_MANIFEST.md'
+        p.write_text(p.read_text().replace('| Session ID | accepted-1 |','| Session ID | another-session |'))
+    elif case == 'wrong version':
+        i1c_set(css,'Current system state version','9')
+    elif case == 'ineligible latest':
+        p = root / 'system/history/sessions/accepted-1/ARCHIVE_MANIFEST.md'
+        p.write_text(p.read_text().replace('eligible for CURRENT_SYSTEM_STATE.md | YES','eligible for CURRENT_SYSTEM_STATE.md | NO'))
+    else:
+        raise ValueError(case)
+
+
 CASES = [
     Case("valid baseline", mutate_none, True, "PASS:"),
+    Case("shipped bootstrap and scope shapes pass", mutate_shipped_bootstrap_and_scope_pass, True, "PASS:"),
+    Case("shipped bootstrap missing answer fails", mutate_shipped_bootstrap_missing_answer, False, "bootstrap report missing Q16"),
+    Case("shipped bootstrap shortcut fails", mutate_shipped_bootstrap_forbidden_shortcut, False, "forbidden memory/prior-bootstrap shortcut"),
+    Case("shipped bootstrap missing source fails", mutate_shipped_bootstrap_missing_source, False, "does not include Answer/Source/Answer basis"),
+    Case("shipped bootstrap invalid basis fails", mutate_shipped_bootstrap_invalid_basis, False, "invalid answer basis labels"),
+    Case("shipped adopted phase passes readiness", write_shipped_delivery_artifacts, True, "PASS:"),
+    Case("shipped adopted phase passes close", lambda root: write_shipped_delivery_artifacts(root, close_transaction=True), True, "PASS:"),
+    Case("shipped non-phase delivery passes", lambda root: write_shipped_delivery_artifacts(root, phase=False), True, "PASS:"),
+    Case("shipped phase BLOCKED fails", lambda root: write_shipped_delivery_artifacts(root, phase_status="BLOCKED"), False, "lifecycle status does not support implementation adoption"),
+    Case("shipped phase entry gate FAIL fails", lambda root: write_shipped_delivery_artifacts(root, entry_gate_status="FAIL"), False, "phase entry gate status must be PASS"),
+    Case("shipped phase missing durable plan fails", lambda root: write_shipped_delivery_artifacts(root, include_plan=False), False, "missing durable plan"),
+    Case("shipped phase accepted-state pointer mismatch fails", lambda root: write_shipped_delivery_artifacts(root, current_state_matches=False), False, "pointer mismatch between SESSION_SCOPE.md and CURRENT_SYSTEM_STATE.md"),
+    Case("shipped phase missing acceptance evidence fails", lambda root: write_shipped_delivery_artifacts(root, close_transaction=True, include_acceptance_evidence=False), False, "accepted outcome missing  Phase Acceptance Evidence Gate"),
+    Case("shipped phase missing adoption pointer fails", mutate_shipped_phase_missing_adopted_pointer, False, "must cite durable Delivery Plan, Delivery Scope, and Phase paths"),
+    Case("shipped phase multiple adoption pointers fail", mutate_shipped_phase_multiple_adopted_pointers, False, "must cite durable Delivery Plan, Delivery Scope, and Phase paths"),
+    Case("shipped phase conflicting machine-state pointer fails", mutate_shipped_phase_contradictory_machine_pointer, False, "adopted phase pointer conflicts"),
+    Case("shipped adopted phase remains checked after focus changes", mutate_shipped_phase_route_from_state, False, "lifecycle status does not support implementation adoption"),
+    Case("explicit delivery without paths fails", mutate_shipped_scope_delivery_without_paths, False, "must cite durable Delivery Plan, Delivery Scope, and Phase paths"),
+    Case("shipped IU result shape passes", mutate_shipped_iu_unit_result_passes, True, "PASS:"),
+    Case("shipped IU with missing result fails", mutate_shipped_iu_missing_unit_result, False, "IU lacks evidence-backed Unit Result"),
     Case("L8.32K material edit before IU execution authorization fails", mutate_l832k_material_edit_before_iu_execution_authorized_fails, False, "PROD-L8.32K IU-mode material edit before IU_EXECUTION_AUTHORIZED"),
     Case("L8.32K lifecycle claim before IU execution authorization fails", mutate_l832k_lifecycle_claim_before_iu_execution_authorized_fails, False, "PROD-L8.32K IU-mode lifecycle transition claim before IU_EXECUTION_AUTHORIZED"),
     Case("L8.32K authorized material transition passes", mutate_l832k_authorized_material_transition_passes, True, "PASS:"),
@@ -1324,53 +2150,232 @@ CASES = [
     Case("generated accepted phase missing review gate fails", mutate_generated_phase_missing_review_gate_fails, False, "missing concrete review gate"),
     Case("generated current state placeholder row fails", mutate_generated_current_state_placeholder_row_fails, False, "placeholder row"),
     Case("L8.31 incomplete bootstrap start gate fails", mutate_l831_generated_session_incomplete_bootstrap_fails, False, "generated session did not mechanically start"),
+    Case("L8.31 initial IU baseline passes without IU files", mutate_l831_initial_iu_baseline, True, "PASS:"),
+    Case("L8.31 claimed complete plan without IU files fails", mutate_l831_claimed_plan_without_iu_files, False, "planned IUs but no IU files exist"),
     Case("L8.31 planned IUs with no files fails", mutate_l831_planned_ius_no_files_fails, False, "planned IUs but no IU files exist"),
     Case("L8.31 thin IU files fail", mutate_l831_thin_ius_fail, False, "thin or placeholder IU files detected"),
-    Case("L8.31 lifecycle claim without active validation fails", mutate_l831_lifecycle_claim_without_active_validation_fails, False, "lifecycle claim without active generated-artifact validation PASS"),
+    Case("L8.31 lifecycle claim without active validation fails", mutate_l831_lifecycle_claim_without_active_validation_fails, False, "requires exactly one readable Active generated-artifact validation result row"),
     Case("L8.31 lifecycle claim without mechanical gate record fails", mutate_l831_lifecycle_claim_without_mechanical_gate_fails, False, "lifecycle claim without mechanical gate record"),
     Case("L8.31 approved carry-forward without source fails", mutate_l831_approved_carry_forward_without_source_fails, False, "APPROVED_CARRY_FORWARD without explicit approval/deferral source"),
     Case("L8.31 current-state pointer placeholder fails", mutate_l831_current_state_pointer_concordance_fails, False, "placeholder next delivery/phase pointer"),
+    Case("I1b consumer vocabulary and historical references pass", i1b_consumer_text, True, "PASS:"),
+    Case("I1b independent extension vocabulary passes", i1b_independent_extension_text, True, "PASS:"),
+    Case("I1b independent extension invalid manifest still fails", lambda root: i1b_independent_extension_text(root, invalid=True), False, "capability identity or summary invalid"),
+    Case("I1b input index may contain consumer prose", i1b_inputs_readme_consumer_edit, True, "PASS:"),
+    Case("I1b shipped non-shipping reference fails", lambda root: i1b_framework_marker(root, "_" + "internal/notes"), False, "non-shipping path"),
+    Case("I1b shipped deprecated authority reference fails", lambda root: i1b_framework_marker(root, "SESSION_" + "CONTRACT.md"), False, "deprecated artifact/command reference"),
+    Case("I1b shipped obsolete mechanism phrase fails", lambda root: i1b_framework_marker(root, "canonical surfaced-" + "output hashes"), False, "forbidden shipped-framework phrase"),
+    Case("I1b shipped legacy marker fails", lambda root: i1b_framework_marker(root, "legacy-" + "compatible"), False, "first-version surface contains forbidden legacy marker"),
+    Case("I1b shipped project-specific phrase fails", lambda root: i1b_framework_marker(root, "Menu" + "Gen"), False, "project-agnostic framework surface"),
+    Case("I1b shipped obsolete packet path fails", lambda root: i1b_framework_marker(root, "src/core/" + "runtime/scheduler.py"), False, "obsolete runtime packet reference"),
+    Case("I1b carry-forward actual approval passes without prose", lambda root: i1b_cf_row(root, "User close response 8 explicitly defers CF-01"), True, "PASS:"),
+    Case("I1b carry-forward detached row actual approval passes", lambda root: i1b_cf_row(root, "User close response 8 explicitly defers CF-01", detached=True), True, "PASS:"),
+    Case("I1b carry-forward missing source fails", lambda root: i1b_cf_row(root, ""), False, "APPROVED_CARRY_FORWARD without explicit approval/deferral source"),
+    Case("I1b carry-forward approval category is not source", lambda root: i1b_cf_row(root, "accepted baseline clause"), False, "APPROVED_CARRY_FORWARD without explicit approval/deferral source"),
+    Case("I1b carry-forward examples cannot grant approval", i1b_cf_examples_only, False, "APPROVED_CARRY_FORWARD without explicit approval/deferral source"),
+    Case("I1b carry-forward one approval cannot cover another row", lambda root: i1b_cf_row(root, "User close response 8 explicitly defers CF-01", second_missing=True), False, "APPROVED_CARRY_FORWARD without explicit approval/deferral source"),
+    Case("I1b carry-forward actual register missing fails", i1b_cf_instruction_only, False, "expected one active and one resolved carry-forward register table"),
+    Case("I1b framework carry-forward rule still required", i1b_static_protocol_missing, False, "missing carry-forward lifecycle phrase: Removal / Resolution Concordance Rule"),
+    Case("I1c legacy seed", lambda root: i1c_mutate(root, 'legacy seed'), True, "PASS:"),
+    Case("I1c delivery persists", lambda root: i1c_mutate(root, 'delivery persists'), True, "PASS:"),
+    Case("I1c first partial", lambda root: i1c_mutate(root, 'first partial'), True, "PASS:"),
+    Case("I1c detached history", lambda root: i1c_mutate(root, "detached history"), True, "PASS:"),
+    Case("I1c wrong archive identity", lambda root: i1c_mutate(root, "wrong archive identity"), False, "archive manifest session identity disagrees"),
+    Case("I1c wrong version", lambda root: i1c_mutate(root, "wrong version"), False, "accepted version contradicts current state version"),
+    Case("I1c accepted", lambda root: i1c_mutate(root, 'accepted'), True, "PASS:"),
+    Case("I1c later rejected", lambda root: i1c_mutate(root, 'later rejected'), True, "PASS:"),
+    Case("I1c later partial", lambda root: i1c_mutate(root, 'later partial'), True, "PASS:"),
+    Case("I1c later partial applied", lambda root: i1c_mutate(root, 'later partial applied'), True, "PASS:"),
+    Case("I1c two accepted", lambda root: i1c_mutate(root, 'two accepted'), True, "PASS:"),
+    Case("I1c fresh stale pointer", lambda root: i1c_mutate(root, 'fresh stale pointer'), False, 'active session scope must be none'),
+    Case("I1c fresh wrong command", lambda root: i1c_mutate(root, 'fresh wrong command'), False, 'not a single legal idle command'),
+    Case("I1c stale latest", lambda root: i1c_mutate(root, 'stale latest'), False, 'demonstrably newer'),
+    Case("I1c wrong archive", lambda root: i1c_mutate(root, 'wrong archive'), False, 'missing or out-of-root'),
+    Case("I1c wrong manifest", lambda root: i1c_mutate(root, 'wrong manifest'), False, 'not a single applicable pointer'),
+    Case("I1c missing history", lambda root: i1c_mutate(root, 'missing history'), False, 'missing outcome for archive'),
+    Case("I1c missing source", lambda root: i1c_mutate(root, 'missing source'), False, 'has no session scope reference'),
+    Case("I1c seed after close", lambda root: i1c_mutate(root, 'seed after close'), False, 'missing outcome for archive'),
+    Case("I1c examples only", lambda root: i1c_mutate(root, 'examples only'), False, 'requires one owning table'),
+    Case("I1c duplicate field", lambda root: i1c_mutate(root, 'duplicate field'), False, 'duplicate active session scope row'),
+    Case("I1c bad index reference", lambda root: i1c_mutate(root, 'bad index reference'), False, 'Source Artifact Index: missing or out-of-root'),
+    Case("I1c partial full claim", lambda root: i1c_mutate(root, 'partial full claim'), False, 'claims full acceptance'),
+    Case("I1c ineligible latest", lambda root: i1c_mutate(root, 'ineligible latest'), False, 'no established eligible accepted outcome'),
 ]
 
 
-def _run_case(case: Case) -> str | None:
-    fixture_root = make_copy()
+def _assess(case: Case, result: ValidationResult) -> str | None:
+    """Compare a validator run with the case expectation.
+
+    Only a completed run can satisfy a case: an expected diagnostic printed
+    before a timeout, interruption, launch failure or abnormal exit never
+    counts as a validator rejection.
+    """
+    output = result.output
+    if result.outcome == "timed_out":
+        return f"{case.name}: validator did not complete: timed out (expected {'pass' if case.should_pass else 'rejection'}):\n{output}FAIL: validator fixture subprocess timed out"
+    if result.outcome != "completed":
+        return f"{case.name}: validator did not complete: {result.outcome}:\n{output}"
+    if case.should_pass:
+        if result.returncode != 0:
+            return f"{case.name}: expected pass, got failure (exit {result.returncode}):\n{output}"
+        return None
+    if result.returncode == 0:
+        return f"{case.name}: expected failure, got pass"
+    if result.returncode != VALIDATOR_REJECTION_EXIT:
+        how = f"killed by signal {-result.returncode}" if result.returncode < 0 else f"exit {result.returncode}"
+        return f"{case.name}: validator ended abnormally ({how}), not a completed rejection (exit {VALIDATOR_REJECTION_EXIT}):\n{output}"
+    diagnostics = (line.lower() for line in output.splitlines() if line.startswith("FAIL:"))
+    if not any(case.expected.lower() in line for line in diagnostics):
+        return f"{case.name}: no failure diagnostic mentions {case.expected!r}:\n{output}"
+    return None
+
+
+def _exercise_case(case: Case, case_dir: Path, timeout: float) -> str | None:
+    fixture_root = case_dir / "_hirmos"
+    try:
+        shutil.copytree(ROOT, fixture_root, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    except Exception:
+        return f"{case.name}: fixture setup failed:\n{traceback.format_exc()}"
     try:
         case.mutate(fixture_root)
-        result = run_validator(fixture_root)
-        combined = result.output
-        if case.should_pass:
-            if result.returncode != 0:
-                return f"{case.name}: expected pass, got failure:\n{combined}"
+    except Exception:
+        return f"{case.name}: fixture mutation failed:\n{traceback.format_exc()}"
+    return _assess(case, run_validator(fixture_root, timeout))
+
+
+def _run_case(case: Case, parent: Path, timeout: float) -> tuple[str | None, str | None]:
+    """Own one case end to end; return (assertion failure, cleanup failure).
+
+    Never raises for ordinary errors. A cleanup failure keeps the case's
+    resources and names them; it also stops the invocation root from being
+    removed.
+    """
+    if STOP.event.is_set():
+        return None, None
+    try:
+        case_dir = Path(tempfile.mkdtemp(prefix="case-", dir=parent))
+    except Exception:
+        return f"{case.name}: could not create the case directory:\n{traceback.format_exc()}", None
+    try:
+        failure = _exercise_case(case, case_dir, timeout)
+    except CleanupError as exc:
+        # The validator group could not be confirmed gone: keep its fixture.
+        return None, f"{case.name}: {exc}; owned fixture left in place: {case_dir}"
+    except Exception:
+        # Raised outside run_validator, or by it only after its group was
+        # confirmed gone, so no owned process can still use the case directory.
+        failure = f"{case.name}: unexpected runner error:\n{traceback.format_exc()}"
+    try:
+        remove_owned_tree(case_dir)
+    except CleanupError as exc:
+        return failure, f"{case.name}: {exc}"
+    return failure, None
+
+
+def run_fixture_cases(
+    cases: list[Case],
+    *,
+    workers: int,
+    title: str,
+    summary: str | None,
+    report_each: bool = False,
+) -> int:
+    """Run cases with bounded parallelism inside one invocation-owned root.
+
+    Returns 0 on success, 1 on assertion or cleanup failure, 2 on invalid
+    configuration or an unsupported runtime, and 128 + signal number after
+    SIGHUP/SIGINT/SIGTERM. The root is removed only when every submitted case
+    reported its outcome and none reported a cleanup failure.
+    """
+    unsupported = lifecycle_support_error()
+    if unsupported:
+        print(f"FAIL: {title}: unsupported Python runtime: {unsupported}", flush=True)
+        return 2
+    try:
+        timeout = validator_timeout_seconds()
+    except ConfigError as exc:
+        print(f"FAIL: {title}: configuration error: {exc}", flush=True)
+        return 2
+    failures: list[str] = []
+    cleanup_failures: list[str] = []
+    accounted = False
+    STOP.reset()
+    with stop_on_signals():
+        root = Path(tempfile.mkdtemp(prefix=FIXTURE_PREFIX))
+        pool = ThreadPoolExecutor(max_workers=max(1, min(workers, len(cases))))
+        try:
+            futures = {pool.submit(_run_case, case, root, timeout): case for case in cases}
+            for future in as_completed(futures):
+                name = futures[future].name
+                try:
+                    failure, cleanup_failure = future.result()
+                except BaseException:
+                    # Not expected: the case's resource state is unknown.
+                    failure = f"{name}: case runner raised:\n{traceback.format_exc()}"
+                    cleanup_failure = f"{name}: cleanup outcome unknown after the case runner raised"
+                if cleanup_failure:
+                    cleanup_failures.append(cleanup_failure)
+                if failure:
+                    failures.append(failure)
+                if report_each and not STOP.event.is_set():
+                    print(f"{'FAIL' if failure or cleanup_failure else 'PASS'}: {name}", flush=True)
+            accounted = True
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+            if accounted and not cleanup_failures:
+                try:
+                    remove_owned_tree(root)
+                except CleanupError as exc:
+                    cleanup_failures.append(str(exc))
+            else:
+                if not accounted:
+                    cleanup_failures.append("not every case reported its cleanup outcome")
+                    # The exception propagating from here skips the report below.
+                    print(f"FAIL: {title}: run aborted before every case reported; owned fixture root left in place: {root}", file=sys.stderr, flush=True)
+                cleanup_failures.append(f"owned fixture root left in place: {root}")
+
+    if STOP.event.is_set():
+        if cleanup_failures:
+            print(f"INTERRUPTED: {title}; owned temporary resources could not be removed:", flush=True)
+            for item in cleanup_failures:
+                print("- " + item.replace("\n", "\n "), flush=True)
         else:
-            if result.returncode == 0:
-                return f"{case.name}: expected failure, got pass"
-            if case.expected.lower() not in combined.lower():
-                return f"{case.name}: failure did not mention {case.expected!r}:\n{combined}"
-        return None
-    finally:
-        shutil.rmtree(fixture_root.parent, ignore_errors=True)
+            print(f"INTERRUPTED: {title}; owned fixtures removed", flush=True)
+        return 128 + STOP.signum
+    if failures or cleanup_failures:
+        print(f"FAIL: {title}")
+        for item in sorted(failures) + [f"cleanup failed: {item}" for item in cleanup_failures]:
+            print("- " + item.replace("\n", "\n "))
+        return 1
+    if summary:
+        print(f"PASS: {title} {summary}")
+    return 0
+
+
+def run_focused_cli(cases: list[Case], argv: list[str], *, label: str, title: str, case_title: str, workers: int) -> int:
+    """Entry point shared by the focused runners: all cases, or ``--case NAME``."""
+    if len(argv) == 3 and argv[1] == "--case":
+        matching = [case for case in cases if case.name == argv[2]]
+        if len(matching) != 1:
+            print(f"FAIL: expected exactly one {label} focused case named {argv[2]!r}, found {len(matching)}")
+            return 1
+        return run_fixture_cases(matching, workers=1, title=case_title, summary=None, report_each=True)
+    print(f"RUN: {len(cases)} {label} focused cases with bounded parallelism", flush=True)
+    return run_fixture_cases(cases, workers=workers, title=title, summary=f"({len(cases)} cases)", report_each=True)
 
 
 def main() -> int:
-    cleanup_stale_tempdirs()
-    requested_workers = int(os.environ.get("HIRMOS_VALIDATOR_FIXTURE_WORKERS", "8"))
-    workers = max(1, min(requested_workers, len(CASES)))
-    failures: list[str] = []
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(_run_case, case) for case in CASES]
-        for future in as_completed(futures):
-            failure = future.result()
-            if failure:
-                failures.append(failure)
-
-    if failures:
-        print("FAIL: HIRMOS validator regression fixtures")
-        for failure in sorted(failures):
-            print("- " + failure.replace("\n", "\n "))
-        return 1
-    print(f"PASS: HIRMOS validator regression fixtures ({len(CASES)} cases, {workers} workers)")
-    return 0
+    try:
+        workers = min(fixture_workers(), len(CASES))
+    except ConfigError as exc:
+        print(f"FAIL: HIRMOS validator regression fixtures: configuration error: {exc}")
+        return 2
+    return run_fixture_cases(
+        CASES,
+        workers=workers,
+        title="HIRMOS validator regression fixtures",
+        summary=f"({len(CASES)} cases, {workers} workers)",
+    )
 
 
 if __name__ == "__main__":

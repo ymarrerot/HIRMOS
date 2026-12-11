@@ -13,10 +13,10 @@ Protocol authority: `_hirmos/core/protocol/UNRESOLVED_ITEMS.md`
 - Last direct review boundary:
 - Last direct review result: CLEAR | BLOCKED | PARTIAL | NOT_REVIEWED
 - Blocking status: BLOCKED | NOT_BLOCKED
-- Gated item count:
-- Non-gating item count:
-- Technical-review item count:
-- Resolved item count this session:
+- Gated item count: Derived from Inventory Summary
+- Non-gating item count: Derived from Inventory Summary
+- Technical-review item count: Derived from Inventory Summary
+- Resolved item count this session: Derived from Disposition History
 
 ## Producer Contributions
 
@@ -67,7 +67,7 @@ Every material unresolved item must preserve the minimum fields from `_hirmos/co
 - Decision owner:
 - Visibility posture: user-facing | technical-review | internal-note
 - Affected lifecycle boundary:
-- Current status: OPEN | BLOCKED | CARRIED | RESOLVED | DUPLICATE | NOT_APPLICABLE
+- Current status: See Inventory Summary
 - Current recommendation:
 - Why this matters:
 - Options / valid answer shape when user input is required:
@@ -76,30 +76,15 @@ Every material unresolved item must preserve the minimum fields from `_hirmos/co
 - Why it is safe enough for now:
 - Risk if wrong or stale:
 - Downstream impact:
+- Scope / where assumption is applied or carried (when applicable):
+- Review artifact/path (when applicable):
 - Revalidation point:
 - How to challenge or change it:
 - Disposition history reference:
 
-## Active Gated Items
+## Derived current views
 
-Items that block Design, Implementation, readiness, Update System State, close, or future continuation until resolved or explicitly baselined by the responsible decision owner.
-
-| Item ID | Decision needed | Decision owner | Why it blocks | Options / valid answers | HIRMOS recommendation | Required before |
-|---|---|---|---|---|---|---|
-
-## Active Non-Gating Items
-
-Items carried as assumptions, constraints, or revalidation obligations that do not block continuation but must remain visible and applied.
-
-| Item ID | Assumption / constraint | Owner/source | Why non-gating | Risk | Where carried forward | Revalidation point |
-|---|---|---|---|---|---|---|
-
-## Technical Review Items
-
-Technical assumptions or decisions that do not require immediate domain-owner input but must be inspectable.
-
-| Item ID | Technical item | Review artifact/path | Risk | Affected boundary | Challenge/change path |
-|---|---|---|---|---|---|
+Read the actual Inventory Summary to select active GATED, NON_GATING and TECHNICAL_REVIEW items, including in-session CARRIED items. Do not maintain separate active-category tables. Register Controls category counts include live OPEN/BLOCKED/CARRIED items; resolved count comes from latest resolution dispositions. Counts are derived, not additional decision authority. Record the actual boundary review and historical counts in the ledger as before. For a gate preserve why it blocks in Why this matters; for an assumption preserve its scope and where it is applied or carried in its detail or Accepted Assumptions and Carry-Forward Records; for technical review preserve its inspection artifact/path in its detail. Populate the complete Current Checkpoint Feed from these facts at each checkpoint. Do not replace its user-facing fields with references or counts.
 
 ## Reconciliation Worklist
 
@@ -125,12 +110,14 @@ MARK_NOT_APPLICABLE
 
 Append-only record of user decisions, HIRMOS baselines, assumptions, route-backs, reclassifications, resolutions, and “what changed” entries.
 
+Close concordance: before close, set each item's `Current status` in the Inventory Summary to the status its latest disposition means. The detail status reference and count references resolve from their owning records; any explicit older status/count mirrors must agree. The mapping is in `_hirmos/core/protocol/UNRESOLVED_ITEMS.md` §Close-time current-status concordance. Never edit earlier history rows to do this.
+
 | Seq | Item ID | Disposition | Decided by/source | Date/sequence | Evidence | What changed |
 |---:|---|---|---|---|---|---|
 
 ## Current Checkpoint Feed
 
-Prepare the concise user-facing unresolved-item basis for the next governed checkpoint. This feed must be current before HIRMOS surfaces a checkpoint asking for decisions or claiming readiness.
+Prepare the concise user-facing unresolved-item basis for the next governed checkpoint by deriving its complete item rows from the roster, detail and actual disposition records. This feed must be current before HIRMOS surfaces a checkpoint asking for decisions or claiming readiness. Retain every existing field and explicit empty category; a reference to another section alone cannot replace any required user-facing value.
 
 ### Gated items to surface
 

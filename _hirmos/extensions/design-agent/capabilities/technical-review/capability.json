@@ -18,8 +18,8 @@
     "focus-appropriate DESIGN.md when created"
   ],
   "produces_artifacts": [
-    "technical-review items in focus-appropriate DESIGN.md or unresolved-items.md",
-    "focus-appropriate unresolved-items.md",
+    "technical review disposition in the active baseline authority or its adopted DESIGN.md",
+    "focus-appropriate unresolved-items.md when applicable",
     "_hirmos/session/SESSION_LEDGER.md"
   ],
   "execution_controls": [
@@ -29,6 +29,19 @@
   "unresolved_items": {
     "producer": true,
     "required_when_material": true
+  },
+  "collaboration": {
+    "version": 1,
+    "activity": "baseline_challenge",
+    "role": "consulting_engineer",
+    "command": [
+      "hirmos start",
+      "hirmos continue"
+    ],
+    "milestone": "baseline_draft_ready",
+    "participation": "recommended",
+    "access": "read_only",
+    "task": "Challenge the complete proposed baseline against the original request, relevant authorized source corpus, governing authority and current-state evidence. Assess coverage, allocation and sequencing of outcomes, constraints, assumptions, preservation and acceptance criteria. Cite material omissions or contradictions and distinguish supported corrections from user-owned decisions and optional alternatives."
   },
   "l8_11_delivery_baseline_optional_authority_location": "During delivery_baseline, optional requirements/design authority lives only under _hirmos/system/delivery/<delivery-id>/; session-level REQUIREMENTS.md/DESIGN.md are not applicable until bounded session/phase focus."
 }

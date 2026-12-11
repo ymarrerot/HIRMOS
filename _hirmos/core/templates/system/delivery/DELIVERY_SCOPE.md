@@ -8,13 +8,15 @@ Last updated from session:
 
 `DELIVERY_SCOPE.md` is the compact authority for one durable delivery/release. It owns stable delivery outcome authority, scope boundaries, phase coverage plan, delivery-level unresolved items pointer, production-shaped gate expectations, close-posture pointers, and source pointers. It must not duplicate phase details, session scope, IU contracts, evidence detail, or accepted-state summaries.
 
+For a sufficiently defined future delivery, instantiate only a meaningful preliminary scope with `Authority status: DRAFT` or `PROPOSED`. Record intended outcome, source-backed scope and exclusions, dependencies, readiness/evidence expectations, open boundaries and anticipated phases if justified. Omit inapplicable sections; do not create placeholder-only authority, a future register, phase files or separate detailed design merely for planning. No acceptance or execution follows from a preliminary scope. Elaborate and revalidate at the selected delivery baseline.
+
 ## 1. Delivery Identity
 
 - Delivery ID:
 - Delivery name:
 - Delivery type: MVP / release / hardening / migration / existing-system-change / other
 - Parent roadmap/register: `_hirmos/system/delivery/DELIVERY_PLAN.md`
-- Delivery unresolved register: `_hirmos/system/delivery/<delivery-id>/unresolved-items.md`
+- Delivery unresolved register: none for preliminary plan; `_hirmos/system/delivery/<delivery-id>/unresolved-items.md` for selected baseline
 - Related deliveries:
 
 ## 2. Authorized Outcome

@@ -30,5 +30,15 @@
   "unresolved_items": {
     "producer": true,
     "required_when_material": true
+  },
+  "collaboration": {
+    "version": 1,
+    "activity": "iu_plan_challenge",
+    "role": "consulting_engineer",
+    "command": "hirmos continue",
+    "milestone": "iu_plan_ready",
+    "participation": "recommended",
+    "access": "read_only",
+    "task": "Challenge the complete proposed IU set against accepted Session Scope, applicable source requirements and adopted design. Assess collective behavioral and acceptance coverage, dependencies, shared invariants, handoffs, preservation and verification responsibilities. Identify material gaps with evidence, distinguishing supported corrections, legitimate alternatives and user-owned decisions."
   }
 }

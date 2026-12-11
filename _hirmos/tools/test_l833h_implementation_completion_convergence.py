@@ -8,10 +8,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+from _fixture_support import assert_rejected, fixture_cli_path, replace_text, run_cases, run_validator
+
 HERE = Path(__file__).resolve().parent
 HIRMOS = HERE.parent
 ROOT = HIRMOS.parent.parent
-CLI = ROOT / 'tools/cli/dist/index.js'
+CLI = fixture_cli_path(ROOT)
 
 
 def assert_contains(path: Path, phrase: str) -> None:
@@ -24,16 +26,6 @@ def copy_hirmos(prefix: str) -> Path:
     tmp = Path(tempfile.mkdtemp(prefix=prefix))
     shutil.copytree(HIRMOS, tmp / '_hirmos', ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store'))
     return tmp
-
-
-def run_validator(hirmos_dir: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(hirmos_dir / 'tools/validate.py')],
-        cwd=hirmos_dir,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
 
 
 def test_core_requires_same_pass_implementation_completion_convergence() -> None:
@@ -95,30 +87,15 @@ def test_cursor_projection_contains_completion_convergence_rule() -> None:
 def test_validator_rejects_missing_convergence_rule() -> None:
     project = copy_hirmos('hirmos-l833h-validator-')
     try:
-        command = project / '_hirmos/core/commands/continue.md'
-        command.write_text(command.read_text().replace('PROD-L8.33H Implementation Completion Convergence', 'Implementation Completion'))
-        result = run_validator(project / '_hirmos')
-        assert result.returncode != 0, result.stdout
-        assert 'PROD-L8.33H' in result.stdout, result.stdout
+        root = project / '_hirmos'
+        replace_text(root / 'core/commands/continue.md', 'PROD-L8.33H Implementation Completion Convergence', 'Implementation Completion')
+        assert_rejected(
+            run_validator(root),
+            'PROD-L8.33H core/commands/continue.md missing implementation convergence phrase: PROD-L8.33H Implementation Completion Convergence',
+        )
     finally:
         shutil.rmtree(project, ignore_errors=True)
 
 
 if __name__ == '__main__':
-    tests = [
-        test_core_requires_same_pass_implementation_completion_convergence,
-        test_user_docs_preserve_two_planned_pauses_and_conditional_extra_pause,
-        test_cursor_projection_contains_completion_convergence_rule,
-        test_validator_rejects_missing_convergence_rule,
-    ]
-    failures = 0
-    for test in tests:
-        try:
-            test()
-            print(f'PASS: {test.__name__}')
-        except Exception as exc:
-            failures += 1
-            print(f'FAIL: {test.__name__}: {exc}')
-    if failures:
-        sys.exit(1)
-    print(f'PASS: PROD-L8.33H focused fixtures ({len(tests)}/{len(tests)})')
+    raise SystemExit(run_cases(globals(), 'PROD-L8.33H focused fixtures'))

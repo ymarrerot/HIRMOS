@@ -1,6 +1,55 @@
 #!/usr/bin/env python3
+from datetime import datetime
 from pathlib import Path
-import json, sys, re
+import hashlib, json, os, sys, re
+
+# Use the installed sibling, including when invoked with Python -I.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from governance_records import (
+    _IU_AUTHORIZATION_PASS_TYPE,
+    _IU_PASS_TYPES,
+    _MD_NOTE_START,
+    _MD_TOKEN_END,
+    _PRE_EDIT_GATE,
+    _baseline_acceptance_pass,
+    _bootstrap_answer_problems,
+    _delivery_scope_candidates, _delivery_baseline_ready,
+    _baseline_gate,
+    _baseline_scope_values,
+    _start_gate_structure,
+    _continuation_register,
+    _is_placeholder,
+    _iu_files,
+    _iu_pass_citations,
+    _iu_pass_result_conflict,
+    _l832z_has_material_edit_signal,
+    _l832z_ledger_has_baseline_acceptance,
+    _l832z_scope_has_accepted_baseline,
+    _leading_status,
+    _leading_token,
+    _lightweight_pre_edit_problem,
+    _material_first_edit_pass,
+    _material_start_evidence,
+    _md_content,
+    _md_fields,
+    _md_plain,
+    _md_row_cells,
+    _md_section_records,
+    _md_sections,
+    _md_tables,
+    _named_cell,
+    _owner_tables,
+    _pass_register_problem,
+    _session_state_value,
+    _evaluate_iu_execution_gate,
+    _UNRESOLVED_STATUSES, _UNRESOLVED_CLOSE_DISPOSITION_STATUS,
+    _UNRESOLVED_COUNT_CONTROLS, _unresolved_records, _unresolved_known_ids_in,
+    _unresolved_item_refs, _unresolved_boundary_problems,
+    _unresolved_coverage_problems, _unresolved_transfer_problems, _delivery_unresolved_problems, _delivery_close_problems,
+    _delivery_completion_signals, _delivery_has_proposed_requirement_rows, _delivery_roadmap_problems, _delivery_index_rows,
+    _phase_status_pointer_problems,
+)
+sys.path.pop(0)
 
 root = Path(__file__).resolve().parents[1]
 VALIDATION_ERRORS = []
@@ -9,6 +58,129 @@ def fail(message: str):
     VALIDATION_ERRORS.append(message)
     print('FAIL: ' + message)
 
+
+# Independent extensions are project-owned, never bundled framework overrides.
+# Validate before the broad text scans so malformed paths are not read through links.
+def validate_extension_inventory():
+    local = root / 'extensions'
+    if any(p.name.casefold() == 'local-extensions' for p in root.iterdir()):
+        print('FAIL: unsupported two-root development installation')
+        sys.exit(1)
+    def require(ok, message):
+        if not ok:
+            raise ValueError(message)
+    def ordinary_tree(directory):
+        require(not directory.is_symlink() and directory.is_dir(), f'not a regular directory: {directory.name}')
+        for child in directory.iterdir():
+            require(not child.is_symlink(), f'symlink not allowed: {child.name}')
+            if child.is_dir():
+                ordinary_tree(child)
+            else:
+                require(child.is_file(), f'not a regular file: {child.name}')
+    def obj(path):
+        data = json.loads(path.read_text(encoding='utf-8'))
+        require(isinstance(data, dict), f'expected object: {path.name}')
+        return data
+    def text(value):
+        return isinstance(value, str) and bool(value.strip())
+    def ident(value):
+        return isinstance(value, str) and re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', value) is not None
+    def strings(value):
+        return isinstance(value, list) and all(text(item) for item in value)
+    def entry(directory, manifest, sections):
+        points = manifest.get('entrypoints')
+        require(isinstance(points, dict) and points == {'default': 'entrypoints/default.md'}, f'invalid entrypoint: {directory.name}')
+        body = (directory / 'entrypoints/default.md').read_text(encoding='utf-8')
+        require(all(section in body for section in sections), f'incomplete execution contract: {directory.name}')
+        require('SHARED_CAPABILITY_CONTROLS.md' in body, f'missing shared controls reference: {directory.name}')
+    def collaboration(data, cap):
+        if 'collaboration' not in data:
+            return
+        point = data['collaboration']
+        require(isinstance(point, dict) and type(point.get('version')) is int and point['version'] == 1 and point.get('access') in ('read_only', 'isolated_candidate') and point.get('participation') in ('required', 'recommended') and all(text(point.get(k)) for k in ('activity', 'role', 'milestone', 'task')), f'invalid version 1 collaboration declaration: {cap}')
+        commands = point.get('command')
+        commands = [commands] if isinstance(commands, str) else commands
+        require(isinstance(commands, list) and bool(commands) and all(c in ('hirmos start', 'hirmos continue') for c in commands) and len(set(commands)) == len(commands), f'invalid collaboration command declaration: {cap}')
+        if point['access'] == 'isolated_candidate':
+            require(point['role'] == 'implementation_engineer' and point['command'] == 'hirmos continue' and data.get('lifecycle_stage') == 'implementation', f'invalid isolated candidate declaration: {cap}')
+    stages = {'understand_system_state', 'design', 'implementation', 'update_system_state'}
+    try:
+        ordinary_tree(local)
+        core_bundled = {'design-agent', 'implementation-agent', 'system-state-agent'}
+        framework = obj(root / 'hirmos.config.json').get('framework', {})
+        raw = framework.get('bundled_extensions', sorted(core_bundled))
+        require(isinstance(raw, list) and all(ident(i) for i in raw) and len(set(raw)) == len(raw) and core_bundled <= set(raw), 'invalid bundled_extensions inventory')
+        directories = {p.name: p for p in local.iterdir() if not (p.name == '.DS_Store' and p.is_file())}
+        require(all(ident(name) and p.is_dir() for name, p in directories.items()), 'invalid extension directory')
+        require(set(raw) <= directories.keys(), 'missing bundled extension directory')
+        require('bundled_extensions' in framework or set(directories) == core_bundled, 'unknown extension ownership in legacy installation')
+        capability_ids = {p.parent.name.casefold() for name in core_bundled for p in (local / name).glob('capabilities/*/capability.json')}
+        for name, directory in sorted(directories.items()):
+            if name in core_bundled:
+                for path in (directory / 'capabilities').glob('*/capability.json'):
+                    collaboration(obj(path), path.parent.name)
+                continue
+            manifest = obj(directory / 'extension.json')
+            require(manifest.get('id') == name and text(manifest.get('summary')), f'extension identity or summary invalid: {name}')
+            lifecycle = manifest.get('lifecycle_stages')
+            require(strings(lifecycle) and lifecycle and set(lifecycle) <= stages and len(set(lifecycle)) == len(lifecycle), f'invalid lifecycle stages: {name}')
+            caps = manifest.get('capabilities')
+            require(isinstance(caps, list) and caps and all(ident(c) for c in caps) and len(set(caps)) == len(caps), f'invalid capability list: {name}')
+            require(isinstance(manifest.get('runtime'), dict) and text(manifest['runtime'].get('identity')), f'missing runtime identity: {name}')
+            entry(directory, manifest, ['Execution Contract', 'Purpose', 'Produces', 'Terminal States', 'Required behavior'])
+            cap_root = directory / 'capabilities'
+            actual = {p.name for p in cap_root.iterdir() if p.name != '.DS_Store' or not p.is_file()}
+            require(actual == set(caps), f'listed and installed capabilities differ: {name}')
+            for cap in caps:
+                require(cap not in capability_ids, f'capability ID collision: {cap}')
+                capability_ids.add(cap)
+                cap_dir = cap_root / cap
+                data = obj(cap_dir / 'capability.json')
+                require(data.get('id') == cap and data.get('extension') == name and text(data.get('summary')), f'capability identity or summary invalid: {cap}')
+                require(data.get('lifecycle_stage') in lifecycle, f'capability lifecycle mismatch: {cap}')
+                activation = data.get('activation')
+                require(isinstance(activation, dict) and activation.get('default') in ('conditional', 'required', 'optional') and strings(activation.get('triggers')) and activation['triggers'], f'invalid activation: {cap}')
+                for field in ('requires_artifacts', 'produces_artifacts', 'execution_controls'):
+                    require(strings(data.get(field)), f'invalid {field}: {cap}')
+                unresolved = data.get('unresolved_items')
+                require(isinstance(unresolved, dict) and type(unresolved.get('producer')) is bool and type(unresolved.get('required_when_material')) is bool, f'invalid unresolved item declaration: {cap}')
+                entry(cap_dir, data, ['Execution Contract', 'Purpose', 'Produces', 'Terminal States', 'Activation triggers', 'Required inputs', 'Execution controls contributed', 'Required behavior', 'Canonical interaction posture visibility'])
+                require(not (cap_dir / 'entrypoint.md').exists(), f'legacy entrypoint: {cap}')
+                collaboration(data, cap)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        print(f'FAIL: extension inventory validation: {exc}')
+        sys.exit(1)
+    print('PASS: HIRMOS extension inventory validation')
+
+
+validate_extension_inventory()
+if sys.argv[1:] == ['--check-extensions']:
+    print('PASS: extension structure only; no lifecycle boundary validation performed')
+    sys.exit(0)
+
+
+def _framework_files():
+    """Framework-owned text hygiene scope, not consumer governance validation.
+
+    Update preserves system/, session/, inputs/, project configuration and
+    independent extensions. They may legitimately discuss old frameworks or
+    product paths. Extension inventory and all actual lifecycle checks are
+    separate and still run against the applicable project records.
+    """
+    framework = json.loads((root / 'hirmos.config.json').read_text()).get('framework', {})
+    bundled = set(framework.get('bundled_extensions', ['design-agent', 'implementation-agent', 'system-state-agent']))
+    for directory, dirs, files in os.walk(root):
+        location = Path(directory)
+        rel = location.relative_to(root)
+        dirs[:] = [name for name in dirs if name not in {'.git', '__pycache__'}]
+        if location == root:
+            dirs[:] = [name for name in dirs if name not in {'system', 'session', 'inputs'}]
+        elif rel.parts == ('extensions',):
+            dirs[:] = [name for name in dirs if name in bundled]
+        for name in files:
+            if location == root and name == 'hirmos.config.json':
+                continue  # mixed project/framework values; validated structurally
+            yield location / name
 
 
 def _delivery_plan_has_pre_acceptance_active_delivery_wording(plan_body: str) -> bool:
@@ -207,13 +379,6 @@ for rel, phrases in {
             print(f'FAIL: {rel} missing docs phrase: {phrase}')
             sys.exit(1)
 
-# Source inputs surface checks. Inputs are raw source material and remain non-authoritative until reconciled.
-for rel in ['inputs/README.md', 'inputs/uploads/README.md', 'inputs/prototypes/README.md', 'inputs/references/README.md']:
-    body = (root / rel).read_text(errors='ignore')
-    if 'not' not in body.lower() or 'authority' not in body.lower():
-        print(f'FAIL: {rel} must state that source inputs are not authority')
-        sys.exit(1)
-
 design_method = (root/'extensions/design-agent/entrypoints/default.md').read_text(errors='ignore')
 for phrase in ['_hirmos/inputs/', '_hirmos/inputs/uploads/', 'raw source material']:
     if phrase not in design_method:
@@ -227,7 +392,7 @@ for phrase in ['_hirmos/inputs/', '_hirmos/inputs/uploads/', 'DESIGN.md source m
         sys.exit(1)
 
 cfg = json.loads((root/'hirmos.config.json').read_text())
-expected_version = '1.2.5'
+expected_version = '1.4.0'
 if cfg.get('framework',{}).get('version') != expected_version:
     print('FAIL: framework.version must match expected framework version')
     sys.exit(1)
@@ -244,7 +409,7 @@ for phrase in ['Clear Specs', 'Strict local self-validation', 'Fail closed on ma
 
 # Guard against references to non-shipping development zones in framework prose.
 for term in ['_' + 'internal/', '_' + 'workspace/']:
-    for path in root.rglob('*'):
+    for path in _framework_files():
         if path.is_file() and path.suffix in {'.md', '.json'}:
             if term in path.read_text(errors='ignore'):
                 print(f'FAIL: shipped file references non-shipping path {term!r}: {path.relative_to(root)}')
@@ -317,7 +482,6 @@ for rel in ['core/templates/session/SESSION_STATE.json', 'session/SESSION_STATE.
     if state_obj.get('recommended_next_command') not in state_obj.get('allowed_next_commands', []):
         print(f'FAIL: {rel} recommended_next_command must be in allowed_next_commands')
         sys.exit(1)
-
 
 
 # command-state semantic enforcement
@@ -408,7 +572,7 @@ DEPRECATED_REFERENCE_EXEMPT_FILES = {
 
 def _validate_no_deprecated_references_outside_tooling():
     text_suffixes = {'.md', '.json', '.yaml', '.yml', '.txt', '.py'}
-    for candidate in root.rglob('*'):
+    for candidate in _framework_files():
         if not candidate.is_file():
             continue
         rel = candidate.relative_to(root)
@@ -622,6 +786,38 @@ def _field_has_concrete_value(body: str, label: str) -> bool:
 
 
 
+def _phase_entry_control_present(body: str, group: str, label: str, *aliases: str) -> bool:
+    """Read actual phase-owned controls, not examples or unrelated prose.
+
+    Scalar Markdown fields and the older control/evidence/PASS row are
+    equivalent representations. A populated alias is not a second requirement.
+    Conflicting or unfilled duplicate values fail rather than override a fact.
+    """
+    names = (label, *aliases)
+    values = []
+    # Controls normally live in their named section. Older entry-gate tables
+    # may carry the same controls directly in the entry gate.
+    for title in (group, 'Phase Entry Gate'):
+        sections = _md_sections(body, title)
+        if len(sections) > 1:
+            return False
+        for section in sections:
+            direct = re.split(r'(?m)^#{1,6}[ \t]+', section, maxsplit=1)[0]
+            for name in names:
+                values.extend(_md_fields(direct, name))
+            for _header, rows in _md_tables(direct):
+                for cells in rows:
+                    if cells and _md_plain(cells[0]).casefold() in {name.casefold() for name in names}:
+                        if len(cells) < 3 or _md_plain(cells[2]) != 'PASS':
+                            return False
+                        values.append(cells[1])
+    normalized = [_md_plain(value) for value in values]
+    return bool(normalized) and len(set(normalized)) == 1 and all(
+        not _is_placeholder(value) and value.upper() not in {'NOT_ASSESSED', 'NOT_APPLICABLE', 'NONE', 'N/A', 'PASS', 'YES', 'NO'}
+        for value in normalized
+    )
+
+
 def _has_recorded_carry_forward(body: str) -> bool:
     if re.search(r'Carry-forward status\s*:\s*RECORDED', body, re.I):
         return True
@@ -727,7 +923,6 @@ def _validate_phase_acceptance_enforcement(phase_rel: Path, stage: str | None, c
             sys.exit(1)
 
 
-
 def _validate_phase_lifecycle_status_report(session_execution: str) -> None:
     if ' Phase Lifecycle Status Report Record' not in session_execution:
         return
@@ -753,7 +948,6 @@ def _validate_phase_lifecycle_status_report(session_execution: str) -> None:
     if not next_match or next_match.group(1).lower() not in SUPPORTED_COMMANDS:
         print('FAIL: Phase Lifecycle Status Report must contain exactly one supported governed next command')
         sys.exit(1)
-
 
 
 def _table_row_status(body: str, first_cell_pattern: str) -> str | None:
@@ -795,8 +989,6 @@ def _active_context_current_phase_is_none(plan_body: str) -> bool:
     return False
 
 
-
-
 def _validate_phase_session_post_continue_freshness(state_obj: dict, session_execution: str, plan_body: str, phase_text_path: str) -> None:
     if state_obj.get('session_focus') != 'phase_session_baseline':
         return
@@ -818,6 +1010,21 @@ def _validate_phase_session_post_continue_freshness(state_obj: dict, session_exe
     if _active_context_current_phase_is_none(plan_body):
         print('FAIL: phase_session_baseline DELIVERY_PLAN.md Active Development Context leaves Current phase as none after phase instantiation')
         sys.exit(1)
+
+    # A prearchive close keeps the adopted phase as its current navigation
+    # until publication. Check concrete identities in the existing owner;
+    # legacy leading phase-ID notes are allowed, not another phase's path.
+    sections = _md_sections(plan_body, 'Active Development Context')
+    values = [_md_plain(v) for body in sections for v in _md_fields(re.split(r'(?m)^#{1,6}[ \t]+', body, maxsplit=1)[0], 'Current phase')]
+    if values:
+        expected = Path(phase_text_path).stem
+        value = values[0]
+        refs = re.findall(r'_hirmos/system/delivery/[^`\s,;<>|()]+/phases/PHASE-[^`\s,;<>|()]+\.md', value)
+        leading = re.match(r'^(PHASE-[A-Za-z0-9._-]+)(?=$|[ ,;:(])', value)
+        if (len(values) != 1 or len(sections) != 1 or (refs and refs != [phase_text_path])
+                or (leading and leading[1] != expected) or (not refs and not leading)):
+            print('FAIL: phase_session_baseline DELIVERY_PLAN.md Active Development Context disagrees with adopted phase')
+            sys.exit(1)
 
 
 def _validate_phase_entry_gate(phase_text_path: str, phase_rel: Path, stage: str | None) -> None:
@@ -862,14 +1069,27 @@ def _validate_phase_entry_gate(phase_text_path: str, phase_rel: Path, stage: str
 
     if phase_type in {'GREENFIELD', 'MIXED'}:
         for label in ['MVP boundary', 'Primary user/workflow slice', 'Architecture dependency status', 'Out-of-scope expansion guard']:
-            if not _field_has_concrete_value(phase_body, label):
+            if not _phase_entry_control_present(phase_body, 'Greenfield Controls', label):
                 print(f'FAIL: greenfield phase entry gate missing concrete control: {label}')
                 sys.exit(1)
     if phase_type in {'BROWNFIELD', 'MIXED'}:
-        for label in ['Preservation baseline', 'Affected existing surfaces', 'Regression-sensitive behavior', 'Do-not-touch boundaries']:
-            if not _field_has_concrete_value(phase_body, label):
+        for label, aliases in (
+            ('Preservation baseline', ('Accepted-state preservation boundary',)),
+            ('Affected existing surfaces', ()),
+            ('Regression-sensitive behavior', ('Regression-sensitive areas',)),
+            ('Do-not-touch boundaries', ('Existing behavior that must not change',)),
+        ):
+            if not _phase_entry_control_present(phase_body, 'Brownfield Controls', label, *aliases):
                 print(f'FAIL: brownfield phase entry gate missing concrete control: {label}')
                 sys.exit(1)
+
+
+def _adopted_paths(adoption, pattern, *labels):
+    """Read paths from adoption fields, excluding unfilled template examples."""
+    return {
+        path for label in labels for value in _md_fields(adoption, label)
+        for path in re.findall(pattern, value) if not path.endswith('/PHASE-xx.md')
+    }
 
 
 def _validate_delivery_governance_active_session(active_session_dir: Path) -> None:
@@ -888,17 +1108,63 @@ def _validate_delivery_governance_active_session(active_session_dir: Path) -> No
     session_review = session_scope
     close_controls = '\n'.join([session_execution, evidence_text, session_scope])
 
-    classification_yes = bool(re.search(r'(Answer|Classification answer|Delivery governance active)\s*:\s*YES', session_scope, re.I))
-    classification_uncertain = bool(re.search(r'(Answer|Classification answer|Delivery governance active)\s*:\s*UNCERTAIN', session_scope, re.I))
+    for problem in _delivery_unresolved_problems(root.parent, state_obj, session_scope, session_execution,
+            _read_optional_text(active_session_dir / 'unresolved-items.md')):
+        fail('delivery unresolved-items: ' + problem)
 
-    if stage == 'implementation_readiness' and classification_uncertain:
+    if state_obj.get('session_focus') == 'delivery_baseline' and not session_scope:
+        return
+
+    # Shape declares the governing route. The scope's adoption and the machine
+    # phase pointer can still identify phase work after the focus changes.
+    shape_sections = _md_sections(session_scope, 'Delivery Shape Decision')
+    shape_records = '\n'.join(shape_sections or _md_sections(session_scope, 'Delivery Shape Decision Gate'))
+    shape_values = _md_fields(shape_records, 'Shape') + _md_fields(shape_records, 'Selected delivery shape')
+    legacy_records = shape_records or '\n'.join(_md_sections(session_scope, 'Delivery-Need Classification Gate'))
+    legacy_values = _md_fields(legacy_records, 'Answer') + _md_fields(legacy_records, 'Classification answer')
+    legacy_values += _md_fields(_md_content(session_scope), 'Delivery governance active')
+    shapes = {match[0].upper() for value in shape_values + legacy_values
+              if '|' not in value and '/' not in value
+              if (match := re.match(r'[A-Za-z_]+', _md_plain(value)))}
+    if stage == 'implementation_readiness' and 'UNCERTAIN' in shapes:
         print('FAIL: Delivery-Need Classification UNCERTAIN cannot reach implementation_readiness')
         sys.exit(1)
 
-    if not classification_yes:
+    phase_adoption = '\n'.join(_md_sections(session_scope, 'Active Durable Phase Adoption'))
+    adoption_statuses = set(_md_plain(value).upper() for value in _md_fields(phase_adoption, 'Adoption status'))
+    adoption_statuses.update(_md_plain(value).upper() for value in _md_fields(phase_adoption, 'Phase adoption'))
+    state_phase = state_obj.get('active_phase')
+    delivery_scope = '\n'.join(_md_sections(session_scope, 'Delivery-Governed Adoption'))
+    pointers = phase_adoption + '\n' + delivery_scope
+    phase_pattern = r'_hirmos/system/delivery/[A-Za-z0-9._-]+/phases/PHASE-[A-Za-z0-9._-]+\.md'
+    phase_paths = _adopted_paths(pointers, phase_pattern, 'Active phase', 'Active phase path')
+    # A bounded delivery session can use this focus without a durable phase.
+    # Keep the focus fallback fail-closed unless direct adoption is explicit;
+    # actual phase pointers and phase-backed shapes still take precedence.
+    phase_fields = [_md_plain(v) for label in ('Active phase', 'Active phase path')
+                    for v in _md_fields(pointers, label) if _md_plain(v)]
+    direct_adoption = (shapes - {'YES'} == {'MULTI_SESSION_DELIVERY'}
+                       and adoption_statuses == {'NOT_APPLICABLE'}
+                       and state_phase is None and not phase_paths
+                       and bool(phase_fields)
+                       and all(v.upper() in ('NOT_APPLICABLE', 'NONE', 'N/A') for v in phase_fields))
+    direct_focus = state_obj.get('session_focus') == 'phase_session_baseline' and direct_adoption
+    phase_required = (
+        (state_obj.get('session_focus') == 'phase_session_baseline' and not direct_focus)
+        or state_phase or phase_paths or 'ADOPTED' in adoption_statuses
+        or 'MULTI_SESSION_DELIVERY_WITH_PHASE_FILES' in shapes
+        or ('YES' in shapes and 'MULTI_SESSION_DELIVERY' not in shapes)
+    )
+    if not (phase_required or 'MULTI_SESSION_DELIVERY' in shapes
+            or state_obj.get('active_delivery_id') or state_obj.get('active_delivery_scope')):
         return
 
-    if 'Active Durable Phase Adoption' not in session_scope or not re.search(r'Adoption status\s*:\s*ADOPTED|Phase adoption\s*:\s*ADOPTED|ADOPTED', session_scope, re.I):
+    legacy_adopted = re.search(
+        r'^Does `SESSION_SCOPE\.md` adopt exactly one active durable `PHASE-xx\.md`\?[ \t]+YES[ \t]*$',
+        phase_adoption, re.M | re.I,
+    )
+    adopted = adoption_statuses == {'ADOPTED'} or (not adoption_statuses and legacy_adopted is not None)
+    if phase_required and not adopted:
         print('FAIL: delivery-governed active session missing adopted durable phase evidence in SESSION_SCOPE.md')
         sys.exit(1)
 
@@ -906,34 +1172,74 @@ def _validate_delivery_governance_active_session(active_session_dir: Path) -> No
         print('FAIL: delivery-governed active session cites legacy per-delivery DELIVERY_PLAN.md; use durable roadmap/register _hirmos/system/delivery/DELIVERY_PLAN.md')
         sys.exit(1)
 
-    plan_text_path = _extract_hirmos_path(session_scope, r'_hirmos/system/delivery/DELIVERY_PLAN\.md')
-    scope_text_path = _extract_hirmos_path(session_scope, r'_hirmos/system/delivery/[A-Za-z0-9._-]+/DELIVERY_SCOPE\.md')
-    phase_text_path = _extract_hirmos_path(session_scope, r'_hirmos/system/delivery/[A-Za-z0-9._-]+/phases/PHASE-[A-Za-z0-9._-]+\.md')
+    plan_pattern = r'_hirmos/system/delivery/DELIVERY_PLAN\.md'
+    plan_paths = _adopted_paths(pointers, plan_pattern, 'Delivery roadmap', 'Delivery roadmap path')
+    plan_text_path = next(iter(plan_paths)) if len(plan_paths) == 1 else None
+    scope_pattern = r'_hirmos/system/delivery/[A-Za-z0-9._-]+/DELIVERY_SCOPE\.md'
+    scope_paths = _adopted_paths(pointers, scope_pattern, 'Delivery scope', 'Delivery scope path')
+    scope_text_path = next(iter(scope_paths)) if len(scope_paths) == 1 else None
+    phase_text_path = next(iter(phase_paths)) if len(phase_paths) == 1 else None
+
+    if not plan_text_path or not scope_text_path or (phase_required and not phase_text_path):
+        required_paths = 'Delivery Plan, Delivery Scope, and Phase paths' if phase_required else 'Delivery Plan and Delivery Scope paths'
+        print(f'FAIL: delivery-governed active session must cite durable {required_paths}')
+        sys.exit(1)
+
     plan_rel = _canonicalize_hirmos_path(plan_text_path)
     scope_rel = _canonicalize_hirmos_path(scope_text_path)
-    phase_rel = _canonicalize_hirmos_path(phase_text_path)
-
-    if plan_rel is None or scope_rel is None or phase_rel is None:
-        print('FAIL: delivery-governed active session must cite durable Delivery Plan, Delivery Scope, and Phase paths')
+    if (state_obj.get('active_delivery_scope') not in (None, '', scope_text_path)
+            or state_obj.get('active_delivery_id') not in (None, '', scope_rel.parent.name)):
+        print('FAIL: delivery pointer mismatch between SESSION_STATE.json and SESSION_SCOPE.md')
         sys.exit(1)
-    if not (root / plan_rel).exists():
+    if not (root / plan_rel).is_file():
         print(f'FAIL: delivery-governed active session missing durable plan: {plan_text_path}')
         sys.exit(1)
-    if not (root / scope_rel).exists():
+    if not (root / scope_rel).is_file():
         print(f'FAIL: delivery-governed active session missing durable delivery scope: {scope_text_path}')
         sys.exit(1)
-    if not (root / phase_rel).exists():
-        print(f'FAIL: delivery-governed active session missing durable phase: {phase_text_path}')
-        sys.exit(1)
 
-    plan_body = _read_optional_text(root / plan_rel)
-    _validate_phase_session_post_continue_freshness(state_obj, session_execution, plan_body, phase_text_path)
-    _validate_phase_entry_gate(phase_text_path, phase_rel, stage)
-    _validate_phase_lifecycle_status_report(session_execution)
-    _validate_phase_progress_carry_forward(phase_rel, stage, close_controls, session_execution, session_review)
-    _validate_phase_acceptance_enforcement(phase_rel, stage, close_controls, session_execution, session_review)
+    if direct_focus:
+        # The exception is bound to the selected, accepted delivery route,
+        # not just a session's assertion that phase adoption is inapplicable.
+        parent = _md_content((root / scope_rel).read_text())
+        parent_header = re.split(r'(?m)^## ', parent, maxsplit=1)[0]
+        parent_status = [_md_plain(v) for v in _md_fields(parent_header, 'Authority status')]
+        plan_body = _md_content((root / plan_rel).read_text())
+        decisions = '\n'.join(_md_sections(plan_body, 'Delivery Shape Source')
+                              + _md_sections(plan_body, 'Delivery Shape Decision'))
+        selected_shapes = {_leading_token(v) if '|' not in v and '/' not in v else ''
+                           for label in ('Delivery shape', 'Shape', 'Answer', 'Selected delivery shape')
+                           for v in _md_fields(decisions, label)}
+        # A real current phase pointer cannot be suppressed by a no-phase label.
+        plan_context = '\n'.join(_md_sections(plan_body, 'Active Development Context'))
+        current_phases = _md_fields(plan_context, 'Current phase')
+        nav_phases = [_named_cell(header, row, 'value') or ''
+                      for header, rows in _owner_tables(current_state, 'Current Governance Context')
+                      for row in rows if (_named_cell(header, row, 'field') or '').casefold() == 'active phase']
+        if (parent_status not in (['BASELINED'], ['ACCEPTED'])
+                or selected_shapes != {'MULTI_SESSION_DELIVERY'}
+                or any(re.search(phase_pattern, v) for v in current_phases + nav_phases)
+                or state_obj.get('active_delivery_id') != scope_rel.parent.name
+                or state_obj.get('active_delivery_scope') != scope_text_path):
+            print('FAIL: direct delivery session requires coherent accepted parent and explicit no-phase delivery shape')
+            sys.exit(1)
 
-    if plan_text_path not in current_state or scope_text_path not in current_state or phase_text_path not in current_state:
+    if phase_required:
+        phase_rel = _canonicalize_hirmos_path(phase_text_path)
+        if state_phase not in (None, '', phase_text_path) or phase_rel.parent.parent != scope_rel.parent:
+            print('FAIL: adopted phase pointer conflicts with the session state or delivery scope')
+            sys.exit(1)
+        if not (root / phase_rel).is_file():
+            print(f'FAIL: delivery-governed active session missing durable phase: {phase_text_path}')
+            sys.exit(1)
+        plan_body = _read_optional_text(root / plan_rel)
+        _validate_phase_session_post_continue_freshness(state_obj, session_execution, plan_body, phase_text_path)
+        _validate_phase_entry_gate(phase_text_path, phase_rel, stage)
+        _validate_phase_lifecycle_status_report(session_execution)
+        _validate_phase_progress_carry_forward(phase_rel, stage, close_controls, session_execution, session_review)
+        _validate_phase_acceptance_enforcement(phase_rel, stage, close_controls, session_execution, session_review)
+
+    if any(path not in current_state for path in (plan_text_path, scope_text_path, phase_text_path) if path):
         print('FAIL: delivery pointer mismatch between SESSION_SCOPE.md and CURRENT_SYSTEM_STATE.md')
         sys.exit(1)
 
@@ -950,7 +1256,7 @@ _validate_delivery_governance_active_session(root/'session')
 
 for rel, phrases in {
     'core/protocol/COMMAND_STATE_MACHINE.md': ['Validator obligations', 'legal command transition matrix', 'active/idle session folder consistency', 'recommended command legality'],
-    'core/templates/session/SESSION_LEDGER.md': ['Active / Pre-Close Machine Command State Concordance', 'Archived Session State Concordance', 'Ledger Integrity Self-Validation', 'Continuation Pass Register', 'Control Mutation Ledger'],
+    'core/templates/session/SESSION_LEDGER.md': ['Archived Session State Concordance', 'Ledger Integrity Self-Validation', 'Continuation Pass Register', 'Control Mutation Ledger'],
     'core/commands/start.md': ['Command-state gate', 'Fail-Closed', 'Mandatory implementation-readiness pause'],
     'core/commands/continue.md': ['Command-state gate', 'append a new continuation pass record', 'Fail-Closed'],
     'core/commands/close.md': ['Command-state gate', 'stale active-session artifacts', 'Close Blocked'],
@@ -996,7 +1302,7 @@ for rel, phrases in {
     'core/commands/continue.md': ['Cumulative continuation pass model', 'append a new continuation pass record'],
     'core/commands/status.md': ['Command-state reporting'],
     'core/commands/close.md': ['Command-state close transition'],
-    'core/templates/session/SESSION_LEDGER.md': ['Active / Pre-Close Machine Command State Concordance', 'Archived Session State Concordance', 'Continuation Pass Register', 'Exactly-one-next-command rule'],
+    'core/templates/session/SESSION_LEDGER.md': ['Archived Session State Concordance', 'Continuation Pass Register', 'Exactly-one-next-command rule'],
     'core/templates/session/SESSION_SCOPE.md': ['Scope Amendments'],
 }.items():
     body = (root/rel).read_text()
@@ -1004,7 +1310,6 @@ for rel, phrases in {
         if phrase.lower() not in body.lower():
             print(f'FAIL: command-state integration: {rel} missing {phrase}')
             sys.exit(1)
-
 
 
 # Artifact template quality checks after governance-tax cleanup
@@ -1062,7 +1367,6 @@ if 'allowed_next_commands' not in state or 'recommended_next_command' not in sta
     sys.exit(1)
 
 
-
 # durable delivery governance checks
 for rel, phrases in {
     'core/protocol/DELIVERY_GOVERNANCE.md': ['Delivery Shape Decision Gate', 'smallest sufficient governed delivery shape', 'SINGLE_SESSION_WITH_IMPLEMENTATION_UNITS', 'DELIVERY_SCOPE.md', 'real software work', 'User interaction / token-cost impact'],
@@ -1074,7 +1378,7 @@ for rel, phrases in {
     'core/protocol/PROJECT_TYPES.md': ['Delivery shape fields', 'Delivery governance required: YES / NO / UNCERTAIN'],
     'core/protocol/COMMAND_STATE_MACHINE.md': ['Delivery Shape Decision state gate', 'must not recommend `hirmos continue`'],
     'core/commands/start.md': ['Delivery Shape Decision Gate', 'smallest governed delivery shape'],
-    'core/templates/system/CURRENT_SYSTEM_STATE.md': ['Active Development Context', 'Delivery roadmap:', 'Active delivery scope:', 'Active phase:'],
+    'core/templates/system/CURRENT_SYSTEM_STATE.md': ['Active Development Context', '| Delivery roadmap |', '| Active delivery scope |', '| Active phase |'],
 }.items():
     body = (root/rel).read_text()
     for phrase in phrases:
@@ -1086,7 +1390,6 @@ for forbidden in ['core/templates/session/DELIVERY_PLAN.md','core/templates/sess
     if (root/forbidden).exists():
         print(f'FAIL: session-local delivery template must not remain canonical: {forbidden}')
         sys.exit(1)
-
 
 
 # delivery / phase capability rewire checks
@@ -1130,7 +1433,6 @@ print('PASS: HIRMOS delivery / phase capability rewire static check')
 # Current System State delivery pointer integration checks
 for rel, phrases in {
     'core/templates/system/CURRENT_SYSTEM_STATE.md': ['Active Development Context and Delivery Pointers', 'Delivery governance active', 'Active phase lifecycle status', 'Active phase type', 'Next recommended delivery', 'Next recommended delivery scope', 'Next recommended phase', 'Pointer update rules'],
-    'system/accepted-state/CURRENT_SYSTEM_STATE.md': ['Active Development Context and Delivery Pointers', 'Delivery governance active', 'Active phase lifecycle status', 'Active phase type', 'Next recommended delivery', 'Next recommended delivery scope', 'Next recommended phase'],
     'core/protocol/CURRENT_SYSTEM_STATE.md': ['Active Development Context and Delivery Pointers', 'Required pointer fields', 'Next recommended delivery', 'Future sessions must read these pointers'],
     'core/protocol/DELIVERY_GOVERNANCE.md': ['Current System State pointer rule', 'Required pointer fields', 'Next recommended delivery', 'Close-time pointer update is mandatory', 'hirmos start` and Understand System State must inspect these pointers', 'project-type neutral'],
     'core/templates/session/SESSION_SCOPE.md': ['Current System State delivery pointer basis', 'Next recommended delivery', 'Pointer consistency result'],
@@ -1196,7 +1498,6 @@ for rel, phrases in {
     'core/templates/system/delivery/DELIVERY_SCOPE.md': ['Phase Plan', 'READY_FOR_ADOPTION', 'READY_FOR_ACCEPTANCE', 'DEFERRED', 'CANCELLED'],
     'core/templates/system/delivery/phases/PHASE.md': [' Phase Lifecycle State Model', 'Current-State Basis', 'Universal Lifecycle Requirements', 'Greenfield Controls', 'Brownfield Controls', 'Mixed Phase Rule', 'Carry-Forward Items', 'Lifecycle status: NOT_STARTED'],
     'core/templates/system/CURRENT_SYSTEM_STATE.md': [' Phase Lifecycle Pointer Rule', 'Active phase lifecycle status', 'Active phase type', 'UNKNOWN phase type must not support implementation readiness'],
-    'system/accepted-state/CURRENT_SYSTEM_STATE.md': [' Phase Lifecycle Pointer Rule', 'Active phase lifecycle status', 'Active phase type', 'UNKNOWN phase type must not support implementation readiness'],
 }.items():
     body = (root/rel).read_text()
     for phrase in phrases:
@@ -1244,7 +1545,6 @@ for rel, phrases in {
     'core/templates/session/SESSION_SCOPE.md': [' Phase Progress and Carry-Forward Control', 'Previous Phase Progress Pointer Index inspected', 'Carry-forward required if not accepted'],
     'core/templates/session/SESSION_LEDGER.md': [' Phase Progress / Carry-Forward Record', 'Adopted phase progress reviewed', 'Carry-forward obligations recorded'],
     'core/templates/system/CURRENT_SYSTEM_STATE.md': [' Phase Progress Pointer Rule', 'still-active phase', 'explicit carry-forward target'],
-    'system/accepted-state/CURRENT_SYSTEM_STATE.md': [' Phase Progress Pointer Rule', 'still-active phase', 'explicit carry-forward target'],
     'core/commands/start.md': [' Phase Progress / Carry-Forward Enforcement', 'Phase Progress Pointer Index', 'Carry-Forward Items'],
     'core/commands/continue.md': [' Phase Progress / Carry-Forward Enforcement', 'Phase Progress Pointer Index', 'Carry-Forward Items'],
     'core/commands/status.md': [' Phase Progress / Carry-Forward Enforcement', 'Phase Progress Pointer Index', 'Carry-Forward Items'],
@@ -1267,7 +1567,6 @@ for rel, phrases in {
     'core/templates/session/SESSION_SCOPE.md': [' Phase Acceptance Control', 'Phase acceptance will be evaluated through Phase Acceptance Evidence Gate'],
     'core/templates/session/SESSION_LEDGER.md': [' Phase Acceptance Enforcement Record', 'Phase Acceptance Evidence Gate inspected'],
     'core/templates/system/CURRENT_SYSTEM_STATE.md': [' Phase Acceptance Pointer Rule', 'last accepted phase'],
-    'system/accepted-state/CURRENT_SYSTEM_STATE.md': [' Phase Acceptance Pointer Rule', 'last accepted phase'],
     'core/commands/start.md': [' Phase Acceptance Enforcement', 'Phase Acceptance Evidence Gate'],
     'core/commands/continue.md': [' Phase Acceptance Enforcement', 'Phase Acceptance Evidence Gate'],
     'core/commands/status.md': [' Phase Acceptance Enforcement', 'what acceptance evidence is missing'],
@@ -1281,7 +1580,6 @@ for rel, phrases in {
 print('PASS: HIRMOS phase acceptance enforcement static check')
 
 
-
 # CLI / Status UX phase lifecycle reporting checks
 for rel, phrases in {
     'core/protocol/PHASE_LIFECYCLE.md': [' CLI / Status UX Phase Lifecycle Reporting', 'Phase Lifecycle Status Report', 'Phase Entry Gate status', 'Phase Acceptance Evidence Gate status', 'Status Blocked By Phase Lifecycle Conflict', 'Exactly-One-Next-Command'],
@@ -1289,7 +1587,6 @@ for rel, phrases in {
     'core/commands/status.md': [' CLI / Status UX Phase Lifecycle Reporting', 'Phase Lifecycle Status Report', 'Greenfield status group', 'Brownfield status group', 'Exactly one recommended next command'],
     'core/templates/session/SESSION_LEDGER.md': [' Phase Lifecycle Status Report Record', 'Phase lifecycle status', 'Phase Acceptance Evidence Gate status', 'Exactly one recommended next command'],
     'core/templates/system/CURRENT_SYSTEM_STATE.md': [' Phase Lifecycle Status Pointer Rule', 'Phase Lifecycle Status Report', 'pointer concordance'],
-    'system/accepted-state/CURRENT_SYSTEM_STATE.md': [' Phase Lifecycle Status Pointer Rule', 'Phase Lifecycle Status Report', 'pointer concordance'],
 }.items():
     body = (root/rel).read_text()
     for phrase in phrases:
@@ -1310,7 +1607,6 @@ for rel, phrases in {
             print(f'FAIL: delivery governance regression surface {rel} missing {phrase}')
             sys.exit(1)
 print('PASS: HIRMOS phase lifecycle validator regression fixture static check')
-
 
 
 print('PASS: HIRMOS durable delivery templates and classification gate static check')
@@ -1335,7 +1631,7 @@ for phrase in [
 
 template_expectations = {
     'SESSION_SCOPE.md': ['Authorized Scope', 'Delivery Shape Decision', 'smallest sufficient governed delivery shape', 'Unresolved Items Control', 'Session Satisfaction Review and Close Verification', 'Fail-closed result'],
-    'unresolved-items.md': ['Producer Contributions', 'Active Gated Items', 'Disposition History', 'Protocol authority'],
+    'unresolved-items.md': ['Producer Contributions', 'Derived current views', 'Inventory Summary', 'Disposition History', 'Protocol authority'],
     'implementation-units/IU.md': ['Unit Scope / Authority', 'LLM Write Permission:', 'Execution Record', 'Unit Review', 'Does the actual implementation satisfy 100%', 'Retry Decision', 'Evidence from Failed Attempt', 'Escalation Condition'],
     'DESIGN.md': ['Current-State Basis', 'Governed Requirements', 'Delivery Shape Decision', 'Technical Review and Implementation Readiness Basis'],
     'EVIDENCE.md': ['Command Evidence', 'Runtime and Critical-Flow Evidence', 'Production-Shaped Engineering Evidence', 'Claim Reconciliation Summary', 'Close / Archive Evidence'],
@@ -1348,7 +1644,6 @@ for name, phrases in template_expectations.items():
         if phrase.lower() not in body.lower():
             print(f'FAIL: template {name} missing session artifact phrase: {phrase}')
             sys.exit(1)
-
 
 
 # Artifact template quality checks after governance-tax cleanup
@@ -1395,7 +1690,6 @@ if 'allowed_next_commands' not in state or 'recommended_next_command' not in sta
     sys.exit(1)
 
 
-
 # durable delivery governance checks
 for rel, phrases in {
     'core/protocol/DELIVERY_GOVERNANCE.md': ['Delivery Shape Decision Gate', 'smallest sufficient governed delivery shape', 'SINGLE_SESSION_WITH_IMPLEMENTATION_UNITS', 'DELIVERY_SCOPE.md', 'real software work', 'User interaction / token-cost impact'],
@@ -1407,7 +1701,7 @@ for rel, phrases in {
     'core/protocol/PROJECT_TYPES.md': ['Delivery shape fields', 'Delivery governance required: YES / NO / UNCERTAIN'],
     'core/protocol/COMMAND_STATE_MACHINE.md': ['Delivery Shape Decision state gate', 'must not recommend `hirmos continue`'],
     'core/commands/start.md': ['Delivery Shape Decision Gate', 'smallest governed delivery shape'],
-    'core/templates/system/CURRENT_SYSTEM_STATE.md': ['Active Development Context', 'Delivery roadmap:', 'Active delivery scope:', 'Active phase:'],
+    'core/templates/system/CURRENT_SYSTEM_STATE.md': ['Active Development Context', '| Delivery roadmap |', '| Active delivery scope |', '| Active phase |'],
 }.items():
     body = (root/rel).read_text()
     for phrase in phrases:
@@ -1419,7 +1713,6 @@ for forbidden in ['core/templates/session/DELIVERY_PLAN.md','core/templates/sess
     if (root/forbidden).exists():
         print(f'FAIL: session-local delivery template must not remain canonical: {forbidden}')
         sys.exit(1)
-
 
 
 # delivery / phase capability rewire checks
@@ -1460,7 +1753,6 @@ for forbidden in ['session-scope-contract', 'phase-planning']:
 print('PASS: HIRMOS delivery / phase capability rewire static check')
 
 print('PASS: HIRMOS durable delivery templates and classification gate static check')
-
 
 
 # PROD-L8.19 static governance checks
@@ -1866,7 +2158,7 @@ for phrase in [
         sys.exit(1)
 
 session_execution = (root/'core/templates/session/SESSION_LEDGER.md').read_text()
-for phrase in ['Governed Continuation Summary', 'Current Continuation Snapshot status', 'Unresolved item status']:
+for phrase in ['Governed Continuation Summary', 'derive from the Current Continuation Snapshot', 'read unresolved-items.md directly']:
     if phrase not in session_execution:
         print(f'FAIL: SESSION_LEDGER.md missing governed checkpoint phrase: {phrase}')
         sys.exit(1)
@@ -1902,13 +2194,6 @@ for phrase in [
 ]:
     if phrase not in stacks_protocol:
         print(f'FAIL: STACKS.md missing stack/project-type/delivery-unit phrase: {phrase}')
-        sys.exit(1)
-
-# Source inputs surface checks. Inputs are raw source material and remain non-authoritative until reconciled.
-for rel in ['inputs/README.md', 'inputs/uploads/README.md', 'inputs/prototypes/README.md', 'inputs/references/README.md']:
-    body = (root / rel).read_text(errors='ignore')
-    if 'not' not in body.lower() or 'authority' not in body.lower():
-        print(f'FAIL: {rel} must state that source inputs are not authority')
         sys.exit(1)
 
 design_method = (root/'extensions/design-agent/entrypoints/default.md').read_text(errors='ignore')
@@ -1997,7 +2282,7 @@ for phrase in ['_hirmos/', 'Manual install', 'Runtime state']:
         sys.exit(1)
 
 # Guard against obsolete shipped framework mechanisms and diagnostics.
-for path in root.rglob('*'):
+for path in _framework_files():
     if not path.is_file():
         continue
     rel = str(path.relative_to(root))
@@ -2018,7 +2303,6 @@ for path in root.rglob('*'):
         if phrase in body:
             print(f'FAIL: forbidden shipped-framework phrase {phrase!r} found in {rel}')
             sys.exit(1)
-
 
 
 # Runtime integration and production-readiness checks
@@ -2071,7 +2355,6 @@ for rel, phrases in {
             sys.exit(1)
 
 print('PASS: HIRMOS runtime integration/production-readiness static check')
-
 
 
 # Vertical slice and status UX checks
@@ -2152,7 +2435,6 @@ for rel in ['system/accepted-state/CARRY_FORWARD.md', 'system/history/sessions/.
         sys.exit(1)
 
 print('PASS: HIRMOS close/archive accepted-state integrity static check')
-
 
 
 # Implementation evidence and claim reconciliation checks
@@ -2262,8 +2544,6 @@ require_phrases('archive/session-state integrity', {
 require_phrases('durable current-system-state merge and accepted-state invariants', {
     'core/protocol/CURRENT_SYSTEM_STATE.md': ['canonical accepted current truth', 'Required accepted-state artifacts', 'Accepted-state tracks', 'Close blocking rules', 'Accepted-state navigation and latest-close metadata live in `CURRENT_SYSTEM_STATE.md`', 'Accepted-State Artifact Invariants', 'Work History Ledger', 'Source Artifact Index'],
     'core/templates/system/CURRENT_SYSTEM_STATE.md': ['Product State', 'Delivery State', 'Runtime Integration State', 'Production Readiness State', 'Work History Ledger', 'Source Artifact Index'],
-    'system/accepted-state/CURRENT_SYSTEM_STATE.md': ['accepted-state navigation authority', 'Production Readiness State', 'Accepted-State Artifact Invariants:', 'Work History Ledger', 'Source Artifact Index'],
-    'system/accepted-state/CARRY_FORWARD.md': ['Active Carry-Forward Register', 'Resolved Carry-Forward Register', 'Carry-Forward Lifecycle Rule', 'Accepted-State Artifact Invariants:'],
     'core/protocol/CLOSE_ARCHIVE_AND_ACCEPTED_STATE.md': ['CURRENT_SYSTEM_STATE.md', 'conditional `DECISION_LOG.md`', 'accepted-state invariant'],
     'core/templates/session/SESSION_LEDGER.md': ['Current-State Execution Controls', 'Invariant / Canonical Value Controls'],
     'core/commands/close.md': ['Durable current-system-state merge invariant', 'accepted-state navigation and latest-close metadata'],
@@ -2272,7 +2552,7 @@ require_phrases('durable current-system-state merge and accepted-state invariant
     'docs/2-methodology/durable-current-system-state.md': ['Durable Current System State', 'supporting artifacts', 'Accepted-state invariants and canonical values'],
 })
 
-for rel in ['system/accepted-state/CURRENT_SYSTEM_STATE.md', 'system/accepted-state/CARRY_FORWARD.md', 'core/templates/system/CURRENT_SYSTEM_STATE.md']:
+for rel in ['core/templates/system/CURRENT_SYSTEM_STATE.md']:
     body = (root/rel).read_text()
     for phrase in ['Accepted-State Artifact Invariants:', 'Use canonical runtime posture values', 'Use canonical evidence states']:
         if phrase.lower() not in body.lower():
@@ -2281,13 +2561,13 @@ for rel in ['system/accepted-state/CURRENT_SYSTEM_STATE.md', 'system/accepted-st
 print('PASS: HIRMOS accepted-state invariant block preservation static check')
 
 # contract-centered artifact model contract-centered artifact model checks
-for rel in ['system/accepted-state/CURRENT_SYSTEM_STATE.md', 'core/templates/system/CURRENT_SYSTEM_STATE.md']:
+for rel in ['core/templates/system/CURRENT_SYSTEM_STATE.md']:
     body = (root/rel).read_text()
     for phrase in ['Accepted-State Navigation and Latest Close', 'accepted-state navigation, latest-close metadata, and current truth cannot drift']:
         if phrase.lower() not in body.lower():
             print(f'FAIL: accepted-state navigation: {rel} missing required phrase: {phrase}')
             sys.exit(1)
-for rel in ['system/accepted-state/CARRY_FORWARD.md', 'core/protocol/CURRENT_SYSTEM_STATE.md']:
+for rel in ['core/protocol/CURRENT_SYSTEM_STATE.md']:
     body = (root/rel).read_text()
     for phrase in ['active', 'resolved carry-forward', 'CARRY_FORWARD.md']:
         if phrase.lower() not in body.lower():
@@ -2301,20 +2581,16 @@ for rel, phrases in {
     'core/protocol/CLOSE_ARCHIVE_AND_ACCEPTED_STATE.md': ['Close-time carry-forward triage doctrine', 'Carry-forward is a last-resort close disposition', 'APPROVED_CARRY_FORWARD', 'A post-close `hirmos start` recommendation is valid only'],
     'core/templates/session/SESSION_LEDGER.md': ['Close-Time Carry-Forward Candidate Review', 'Safe to resolve now?', 'User approval for deferral'],
     'core/templates/session/SESSION_SCOPE.md': ['Carry-forward candidate review completed', 'Approved carry-forward required after triage'],
-    'system/accepted-state/CARRY_FORWARD.md': ['Only items with close-time disposition `APPROVED_CARRY_FORWARD` may appear here', 'Approval / deferral source', 'CF-YYYYMMDD-NNN'],
     'core/templates/system/CURRENT_SYSTEM_STATE.md': ['Close-time carry-forward triage must first auto-resolve safe candidates'],
     'core/protocol/COMMANDS.md': ['Close-Time Carry-Forward Candidate Review'],
     'core/templates/checkpoints/SESSION_BASELINE_CHECKPOINT_OUTPUT.md': ['To continue from this pause:', 'Reply exactly: Stop / do not continue'],
     'core/templates/checkpoints/DELIVERY_BASELINE_CHECKPOINT_OUTPUT.md': ['To continue from this pause:', 'Reply exactly: Stop / do not continue'],
-    'core/templates/checkpoints/START_CHECKPOINT_OUTPUT.md': ['To continue from this pause:', 'Reply exactly: Stop / do not continue'],
 }.items():
     body = (root/rel).read_text(errors='ignore')
     for phrase in phrases:
         if phrase.lower() not in body.lower():
             fail(f'PROD-L8.30B {rel} missing carry-forward triage phrase: {phrase}')
 print('PASS: HIRMOS PROD-L8.30B close-time carry-forward triage static check')
-
-
 
 
 # PROD-L8.17 protocol ownership and validator minimality checks.
@@ -2440,20 +2716,6 @@ for rel in required_canonical_templates:
     if not (root / rel).exists():
         fail(f'canonical template missing: {rel}')
 
-carry = (root / 'system/accepted-state/CARRY_FORWARD.md').read_text()
-for phrase in ['Active Carry-Forward Register', 'Resolved Carry-Forward Register', 'Carry-Forward Lifecycle Rule', 'CF-YYYYMMDD-NNN']:
-    if phrase.lower() not in carry.lower():
-        fail(f'CARRY_FORWARD.md missing carry-forward lifecycle phrase: {phrase}')
-
-current = (root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md').read_text()
-for phrase in [
-    'Accepted-State Navigation and Latest Close',
-    'Accepted-State Artifact Invariants:',
-    'accepted-state navigation, latest-close metadata, and current truth cannot drift',
-]:
-    if phrase.lower() not in current.lower():
-        fail(f'CURRENT_SYSTEM_STATE.md missing accepted-state navigation/current-state phrase: {phrase}')
-
 # Session close verification must be embedded in the Session Scope under the strict-necessity model.
 session_scope = (root / 'core/templates/session/SESSION_SCOPE.md').read_text()
 execution_template = (root / 'core/templates/session/SESSION_LEDGER.md').read_text()
@@ -2515,7 +2777,6 @@ for phrase in [
 ]:
     if phrase not in runtime_surfaces:
         fail(f'runtime-surfaces doc missing canonical reference: {phrase}')
-
 
 
 # SESSION_LEDGER command ledger integrity checks.
@@ -2603,11 +2864,10 @@ for phrase in [
         fail(f'PROD-L8.32X SESSION_SCOPE.md missing continuation authority delta phrase: {phrase}')
 
 
-def _l832x_latest_ledger_pass(ledger_text: str) -> int | None:
+def _legacy_archive_latest_pass(ledger_text: str) -> int | None:
     nums: list[int] = []
-    # The Continuation Pass Register is the preferred source. Older or partially
-    # filled ledgers may preserve pass headings below the table; both count, but
-    # command timeline rows do not.
+    # Preserve the pre-I1a archived concordance verdict for existing evidence.
+    # Never use this lexical interpretation for an active session.
     for line in ledger_text.splitlines():
         m = re.match(r'(?i)^\|\s*(\d+)\s*\|\s*hirmos continue\s*\|', line)
         if m:
@@ -2616,44 +2876,6 @@ def _l832x_latest_ledger_pass(ledger_text: str) -> int | None:
         if h:
             nums.append(int(h.group(1)))
     return max(nums) if nums else None
-
-_active_state_path = root / 'session/SESSION_STATE.json'
-_active_ledger_path = root / 'session/SESSION_LEDGER.md'
-if _active_state_path.exists():
-    try:
-        _active_state = json.loads(_active_state_path.read_text(errors='ignore'))
-    except Exception as exc:
-        fail(f'PROD-L8.32X active SESSION_STATE.json invalid JSON: {exc}')
-        _active_state = {}
-    _state_pass = int(_active_state.get('continuation_pass') or 0)
-    _state_status = _active_state.get('status')
-    if _state_pass > 0 or _state_status in {'active', 'blocked'}:
-        if not _active_ledger_path.exists():
-            fail('PROD-L8.32X active session with continuation_pass/status active must include SESSION_LEDGER.md')
-        else:
-            _latest = _l832x_latest_ledger_pass(_active_ledger_path.read_text(errors='ignore'))
-            if _state_pass > 0 and _latest != _state_pass:
-                fail(f'PROD-L8.32X continuation pass mismatch: session/SESSION_STATE.json continuation_pass={_state_pass}, latest SESSION_LEDGER.md pass={_latest}')
-
-_history_root = root / 'system/history/sessions'
-if _history_root.exists():
-    for _state_path in _history_root.glob('*/SESSION_STATE.json'):
-        try:
-            _arch_state = json.loads(_state_path.read_text(errors='ignore'))
-        except Exception:
-            continue
-        _arch_pass = int(_arch_state.get('continuation_pass') or 0)
-        if _arch_pass <= 0:
-            continue
-        _ledger_path = _state_path.parent / 'SESSION_LEDGER.md'
-        if not _ledger_path.exists():
-            fail(f'PROD-L8.32X archived session missing SESSION_LEDGER.md for continuation concordance: {_state_path.parent.relative_to(root)}')
-            continue
-        _latest = _l832x_latest_ledger_pass(_ledger_path.read_text(errors='ignore'))
-        if _latest != _arch_pass:
-            fail(f'PROD-L8.32X archived continuation pass mismatch in {_state_path.parent.relative_to(root)}: SESSION_STATE continuation_pass={_arch_pass}, ledger latest pass={_latest}')
-
-print('PASS: HIRMOS PROD-L8.32X continue pass delta recording and scope amendment concordance static/runtime check')
 
 
 # PROD-L8.32Z start command non-implementation boundary and baseline acceptance gate
@@ -2747,15 +2969,250 @@ for _name, _cfg in _integrations.items():
         if _phrase.lower() not in _body.lower():
             fail(f'PROD-L8.32Z integration {_name} template missing pre-edit phrase: {_phrase}')
 
+# ---------------------------------------------------------------------------
+# Structural IU execution-authorization gate evaluation.
+#
+# One definition of "IU execution is authorized", shared by the PROD-L8.32Z,
+# PROD-L8.33A and PROD-L8.32K runtime guards. It reads existing artifacts only:
+#   - SESSION_LEDGER.md "IU Planning / IU Execution Boundary Record": exactly one
+#     IU_EXECUTION_AUTHORIZED gate record, read by its named Gate and Status
+#     columns (inside that section a whole-line `IU_EXECUTION_AUTHORIZED: <STATUS>`
+#     field is the compact form), and exactly one IU_PLANNING_COMPLETE row;
+#   - SESSION_LEDGER.md "Continuation Pass Register": the single typed
+#     IU_EXECUTION_AUTHORIZATION pass, recorded as a `hirmos continue` user
+#     continuation with an evidence pointer, the baseline / IU-planning pass before
+#     it, and the order of the passes. The pass Result is an outcome summary, not an
+#     authorization record;
+#   - SESSION_LEDGER.md "Material Edit Start Record": the recorded first-edit pass;
+#   - SESSION_STATE.json continuation_pass and implementation-units/IU-*.md;
+#   - "PROD-L8.32K Runtime Boundary Validation Record" YES_INVALID marker.
+# Narrative text, headings, fenced examples and words in other columns are never
+# authorization evidence. These records remain model-writable Markdown: a
+# structural PASS is a consistency result. It does not prove that a human
+# approved anything and it is not a native-dispatch admission signal.
+# ---------------------------------------------------------------------------
+VALIDATION_NOTICES = []
+
+# The Continuation Pass Register `Result` is the pass's outcome summary. It may be a sentence or
+# a status and it is not an authorization record: authorization is the gate record together
+# with the typed decision pass, never a phrase in Result. The only thing read from Result is an
+# explicit status that says the decision has not been made or was refused. That contradicts a
+# PASS gate. Nothing is inferred from prose.
+
+
+def notice(message: str):
+    """Report a non-failing, explicitly labelled observation. A notice is never a PASS."""
+    VALIDATION_NOTICES.append(message)
+    print('NOTICE: ' + message)
+
+
+def _is_archived_session_dir(session_dir) -> bool:
+    return session_dir != root / 'session'
+
+
+def _recorded_final_close(scope_text, ledger_text):
+    for section in _md_sections(scope_text, 'Close verdict'):
+        for value in _md_fields(section, 'Verdict'):
+            verdict = _leading_status(value, ('ACCEPTED', 'PARTIAL', 'BLOCKED', 'FAILED', 'PENDING'))[0]
+            if verdict in ('ACCEPTED', 'PARTIAL'):
+                return True
+    for value in _md_fields(_md_content(ledger_text), 'Close result'):
+        if re.match(r'CLOSED(?:_[A-Z]+)?' + _MD_TOKEN_END, value.strip('`* ')):
+            return True
+    return False
+
+
+_COMPLETION_STAGES = ('implementation_complete', 'close_ready')
+
+def _l832k_completion_stage_claimed(session_dir):
+    """Match the machine stage, including preserved pre-close state in an archive."""
+    names = ('SESSION_STATE.json', 'PRE_CLOSE_SESSION_STATE.json') if _is_archived_session_dir(session_dir) else ('SESSION_STATE.json',)
+    return any(_session_state_value(session_dir, 'lifecycle_stage', name) in _COMPLETION_STAGES for name in names)
+
+
+_CHECK_COMPLETION_CANDIDATE = sys.argv[1:] == ['--check-completion-candidate']
+if _CHECK_COMPLETION_CANDIDATE:
+    _active = root / 'session'
+    if _session_state_value(_active, 'status') != 'active' or not _l832k_completion_stage_claimed(_active):
+        sys.exit('FAIL: --check-completion-candidate requires an active implementation_complete or close_ready session')
+    if not (_active / 'SESSION_LEDGER.md').is_file() or not (_active / 'SESSION_SCOPE.md').is_file():
+        sys.exit('FAIL: --check-completion-candidate requires active SESSION_LEDGER.md and SESSION_SCOPE.md')
+
+
+def _checking_completion_candidate(session_dir):
+    return _CHECK_COMPLETION_CANDIDATE and not _is_archived_session_dir(session_dir)
+
+
+_ACTIVE_COMPLETION_CLAIM = re.compile(
+    r'(?im)^ {0,3}(?:[-*+]\s+)?'
+    r'(?:(?:Result|Terminal state|Lifecycle stage):[ \t]*)?'
+    r'(?:Implementation[ _-]Complete|Ready to Close|close[_-]ready)\b(?:[. \t]*$|[.—–])'
+    r'|^ {0,3}(?:[-*+]\s+)?(?:Implementation complete|Close readiness):[ \t]*(?:YES|PASS|READY)\b'
+)
+
+
+def _active_lifecycle_claim(session_dir, execution_body):
+    if _l832k_completion_stage_claimed(session_dir):
+        return True
+    if _ACTIVE_COMPLETION_CLAIM.search(_md_content(execution_body)):
+        return True
+    scope = _read_optional_text(session_dir / 'SESSION_SCOPE.md')
+    return _recorded_final_close(scope, execution_body)
+
+
+def _archive_recorded_deviation(session_dir):
+    """The existing explicit deviation route, read from the archive's own manifest:
+    the close did not claim normal success and names an unresolved failure class."""
+    try:
+        manifest = (session_dir / 'ARCHIVE_MANIFEST.md').read_text(errors='ignore')
+    except OSError:
+        return None
+    def control(section, key, value, label, permitted):
+        matches = [
+            _named_cell(header, cells, value)
+            for header, rows in _owner_tables(manifest, section)
+            for cells in rows if (_named_cell(header, cells, key) or '').lower() == label
+        ]
+        return matches[0] if len(matches) == 1 and matches[0] in permitted else None
+
+    verdict = control('Final Archive Verdict', 'field', 'value', 'archive manifest verdict',
+                      ('ACCEPTED', 'PARTIAL', 'BLOCKED', 'ABORT_HISTORY_ONLY'))
+    normal = control('Final Archive Verdict', 'field', 'value', 'close output may claim normal close success', ('YES', 'NO'))
+    failure = control('Pre-Archive Validation and Archive Immutability', 'check', 'result',
+                      'failure class, if unresolved',
+                      ('ACTIVE_FIXABLE', 'ARCHIVE_TRANSACTION_REPAIRABLE', 'ARCHIVE_HISTORICAL_IMMUTABLE', 'NOT_APPLICABLE'))
+    if verdict in ('PARTIAL', 'BLOCKED', 'ABORT_HISTORY_ONLY') and normal == 'NO' and failure in ('ACTIVE_FIXABLE', 'ARCHIVE_HISTORICAL_IMMUTABLE'):
+        return f'ARCHIVE_MANIFEST.md verdict {verdict}, normal close success not claimed, failure class {failure}'
+    return None
+
+
+def _report_session_finding(session_dir, message: str, *, source) -> None:
+    """Fail for the active session and for an archived session alike.
+
+    Location under system/history, session IDs, dates and file hashes do not
+    establish that an archive was accepted earlier, so an archive gets no
+    exemption for being an archive. The one non-failing case is the existing
+    explicit deviation route: the archive's own manifest records a non-normal
+    close with an unresolved failure class. That finding is disclosed as a
+    limitation of a close that never claimed to be clean. Archives are never
+    rewritten; the source identity is printed either way."""
+    if not _is_archived_session_dir(session_dir):
+        fail(message)
+        return
+    try:
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    except OSError:
+        digest = 'unreadable'
+    identity = f'{source.relative_to(root)} sha256={digest}'
+    deviation = _archive_recorded_deviation(session_dir)
+    if deviation:
+        notice(f'{message} [recorded archive deviation: {deviation}; archive not rewritten; not a clean close; {identity}]')
+    else:
+        fail(f'{message} [archived session: immutable evidence, do not rewrite; {identity}]')
+
+
+def _archive_equivalent_register(ledger_text, number):
+    """A narrow representation-compatible pass record, never an authority fallback."""
+    rows, problems = _continuation_register(ledger_text)
+    return rows if not _pass_register_problem(rows, problems, number) else None
+
+
+def _iu_pass_register_rows(ledger_text: str, session_dir=None) -> list:
+    if session_dir is not None and _is_archived_session_dir(session_dir):
+        # Legacy archives retain their original reader when no coherent register
+        # can be read. This is a compatibility boundary, not active admission.
+        number = _session_state_value(session_dir, 'continuation_pass')
+        if type(number) is int:
+            rows = _archive_equivalent_register(ledger_text, number)
+            if rows is not None:
+                return rows
+        return _legacy_archive_pass_rows(ledger_text)
+    return _continuation_register(ledger_text)[0]
+
+
+def _legacy_archive_pass_rows(ledger_text: str) -> list:
+    """Rows of the Continuation Pass Register: pass number, pass types, command, evidence pointer
+    and Result text, and whether the pass type itself is a blocked or declined pass."""
+    rows = []
+    for header, data in _owner_tables(ledger_text, 'Continuation Pass Register'):
+        if header.count('pass') != 1 or header.count('pass type') != 1:
+            continue
+        pass_col, type_col = header.index('pass'), header.index('pass type')
+        for cells in data:
+            if len(cells) <= max(pass_col, type_col):
+                continue
+            number = re.match(r'\d+' + _MD_TOKEN_END, _md_plain(cells[pass_col]))
+            if not number:
+                continue
+            type_cell = _md_plain(cells[type_col])
+            lead = re.match(r'[A-Z_]+(?:[ \t]*[+/,&][ \t]*[A-Z_]+)*' + _MD_TOKEN_END, type_cell)
+            types = re.findall(r'[A-Z_]+', lead.group(0)) if lead else []
+            note = type_cell[lead.end():] if lead else ''
+            if any(pass_type not in _IU_PASS_TYPES for pass_type in types) or (note.strip() and not re.match(_MD_NOTE_START, note)):
+                types, note = [], ''  # not a readable pass type: never an authorization
+            rows.append({
+                'number': int(number.group(0)),
+                'types': types,
+                'raw': _named_cell(header, cells, 'result') or '',
+                'command': _named_cell(header, cells, 'command'),
+                'evidence': _named_cell(header, cells, 'evidence pointer'),
+                'type_declined': bool('BLOCKED' in types or re.search(r"(?i)\b(?:not|declin\w*|reject\w*|denied|refus\w*)\b|n't", note)),
+            })
+    return rows
+
+
+_active_state_path = root / 'session/SESSION_STATE.json'
+_active_ledger_path = root / 'session/SESSION_LEDGER.md'
+if _active_state_path.exists():
+    try:
+        _active_state = json.loads(_active_state_path.read_text(errors='ignore'))
+    except (ValueError, OSError):
+        _active_state = {}  # JSON error is reported by the state validator.
+    _state_pass = _active_state.get('continuation_pass') or 0
+    if (type(_state_pass) is int and _state_pass > 0) or _active_state.get('status') in {'active', 'blocked'}:
+        if not _active_ledger_path.exists():
+            fail('PROD-L8.32X FACT: session/SESSION_LEDGER.md is missing for the active session')
+        else:
+            _register, _problems = _continuation_register(_active_ledger_path.read_text(errors='ignore'))
+            _problem = _pass_register_problem(_register, _problems, _state_pass)
+            if _problem:
+                fail(f'PROD-L8.32X FACT: session/SESSION_LEDGER.md Continuation Pass Register: {_problem} (SESSION_STATE.json continuation_pass={_state_pass})')
+
+_history_root = root / 'system/history/sessions'
+if _history_root.exists():
+    for _state_path in _history_root.glob('*/SESSION_STATE.json'):
+        try:
+            _arch_state = json.loads(_state_path.read_text(errors='ignore'))
+        except Exception:
+            continue
+        _arch_pass = int(_arch_state.get('continuation_pass') or 0)
+        if _arch_pass <= 0:
+            continue
+        _ledger_path = _state_path.parent / 'SESSION_LEDGER.md'
+        if not _ledger_path.exists():
+            fail(f'PROD-L8.32X archived session missing SESSION_LEDGER.md for continuation concordance: {_state_path.parent.relative_to(root)}')
+            continue
+        _latest = _legacy_archive_latest_pass(_ledger_path.read_text(errors='ignore'))
+        if (_latest != _arch_pass and _archive_equivalent_register(_ledger_path.read_text(errors='ignore'), _arch_pass) is None):
+            fail(f'PROD-L8.32X archived continuation pass mismatch in {_state_path.parent.relative_to(root)}: SESSION_STATE continuation_pass={_arch_pass}, ledger latest pass={_latest}')
+
+print('PASS: HIRMOS PROD-L8.32X continue pass delta recording and scope amendment concordance static/runtime check')
+
+
+def _iu_execution_gate(session_dir, ledger_text: str) -> dict:
+    # The active and archived callers retain their own pass-history policy.
+    return _evaluate_iu_execution_gate(
+        session_dir, ledger_text, _iu_pass_register_rows(ledger_text, session_dir),
+        archived=_is_archived_session_dir(session_dir),
+    )
+
+
 # Runtime generated-session guard: a start/readiness session must not show material edits before accepted baseline authority.
-def _l832z_scope_has_accepted_baseline(scope_text: str) -> bool:
+def _legacy_archive_scope_accepted(scope_text: str) -> bool:
     return bool(re.search(r'Scope status:\s*(ACCEPTED|AMENDED)\b', scope_text, re.I) or re.search(r'Baseline acceptance authority recorded:\s*(YES|PASS|ACCEPTED)', scope_text, re.I) or re.search(r'BASELINE_ACCEPTED_OR_AMENDED\s*\|[^\n]*\b(PASS|YES)', scope_text, re.I))
 
-def _l832z_ledger_has_baseline_acceptance(ledger_text: str) -> bool:
+def _legacy_archive_ledger_accepted(ledger_text: str) -> bool:
     return bool(re.search(r'BASELINE_ACCEPTED_OR_AMENDED\s*\|[^\n]*\b(PASS|YES)', ledger_text, re.I) or re.search(r'\|\s*\d+\s*\|\s*hirmos continue\s*\|\s*(ACCEPTANCE_ONLY|SCOPE_AMENDMENT)\s*\|[^\n]*(AUTHORITY_DELTA_APPENDED|BASELINE_ACCEPTED|ACCEPTED)', ledger_text, re.I) or re.search(r'baseline\s+(?:accepted|amended)\s*:\s*(YES|PASS|ACCEPTED)', ledger_text, re.I))
-
-def _l832z_has_material_edit_signal(text: str) -> bool:
-    return bool(re.search(r'material project/source edits?\s*:\s*(?:YES|STARTED)|material project-file edits?\s*:\s*(?:YES|STARTED)|project-file diff\s*:\s*(?:YES|PRESENT)|Files/areas about to be edited\s*:', text, re.I))
 
 
 def _l832z_generated_session_dirs():
@@ -2779,15 +3236,41 @@ for _session_dir in _l832z_generated_session_dirs():
     _scope_txt = (_session_dir / 'SESSION_SCOPE.md').read_text(errors='ignore') if (_session_dir / 'SESSION_SCOPE.md').exists() else ''
     _ledger_txt = (_session_dir / 'SESSION_LEDGER.md').read_text(errors='ignore') if (_session_dir / 'SESSION_LEDGER.md').exists() else ''
     _combined = _scope_txt + '\n' + _ledger_txt
-    if not _l832z_has_material_edit_signal(_combined):
+    if not _l832z_has_material_edit_signal(_md_content(_combined)):
         continue
-    _baseline_ok = _l832z_scope_has_accepted_baseline(_scope_txt) and _l832z_ledger_has_baseline_acceptance(_ledger_txt)
-    if not _baseline_ok:
-        fail(f'PROD-L8.32Z material edit before accepted baseline authority in {_session_dir.relative_to(root)}')
+    if _is_archived_session_dir(_session_dir):
+        _baseline_ok = _legacy_archive_scope_accepted(_scope_txt) and _legacy_archive_ledger_accepted(_ledger_txt)
+        if not _baseline_ok:
+            _number = _session_state_value(_session_dir, 'continuation_pass')
+            _rows = _archive_equivalent_register(_ledger_txt, _number) if type(_number) is int else None
+            if _rows is not None:
+                _decision, _problem = _baseline_acceptance_pass(_scope_txt, _ledger_txt, _rows, _number)
+                if _decision is not None and _iu_pass_result_conflict(_decision['raw']) not in ('DECLINED', 'REJECTED', 'DENIED'):
+                    # A newly closed, equivalent formatted record must remain
+                    # readable. Only normalize a structurally established fact
+                    # into the legacy lexical spelling, never supply a missing
+                    # authority or change an existing historical verdict.
+                    _canonical_scope = 'Scope status: ' + _md_plain(_baseline_scope_values(_scope_txt)[0][0])
+                    if _baseline_gate(_ledger_txt):
+                        _canonical_ledger = '| BASELINE_ACCEPTED_OR_AMENDED | PASS |'
+                    else:
+                        _type = next(t for t in _decision['types'] if t in ('ACCEPTANCE_ONLY', 'SCOPE_AMENDMENT'))
+                        _canonical_ledger = f"| {_decision['number']} | hirmos continue | {_type} | {_decision['scope_effect']} | {_decision['scope_impact']} |"
+                    _baseline_ok = _legacy_archive_scope_accepted(_canonical_scope) and _legacy_archive_ledger_accepted(_canonical_ledger)
+        if not _baseline_ok:
+            fail(f'PROD-L8.32Z material edit before accepted baseline authority in {_session_dir.relative_to(root)}')
+    else:
+        _number = _session_state_value(_session_dir, 'continuation_pass')
+        _decision, _problem = _baseline_acceptance_pass(_scope_txt, _ledger_txt, _iu_pass_register_rows(_ledger_txt), _number or 0)
+        if _problem or _iu_pass_result_conflict(_decision['raw']) in ('DECLINED', 'REJECTED', 'DENIED'):
+            fail(f'PROD-L8.32Z FACT: material edit before accepted baseline authority in {_session_dir.relative_to(root)}: {_problem or "recorded baseline refusal"}')
     _iu_mode_required = bool(re.search(r'Implementation units required:\s*YES|IU mode / IU planned:\s*YES|Planned IU ID', _scope_txt, re.I))
-    _iu_authorized = bool(re.search(r'IU_EXECUTION_AUTHORIZED\s*:\s*(PASS|YES|AUTHORIZED)', _ledger_txt, re.I) or re.search(r'\|\s*IU_EXECUTION_AUTHORIZED\s*\|[^\n]*\|\s*(PASS|YES|AUTHORIZED)\s*\|', _ledger_txt, re.I))
-    if _iu_mode_required and not _iu_authorized:
-        fail(f'PROD-L8.32Z IU-mode material edit before IU_EXECUTION_AUTHORIZED in {_session_dir.relative_to(root)}')
+    if _iu_mode_required and not _iu_execution_gate(_session_dir, _ledger_txt)['edits_covered']:
+        _report_session_finding(
+            _session_dir,
+            f'PROD-L8.32Z IU-mode material edit before IU_EXECUTION_AUTHORIZED in {_session_dir.relative_to(root)}',
+            source=_session_dir / 'SESSION_LEDGER.md',
+        )
 
 print('PASS: HIRMOS PROD-L8.32Z start non-implementation boundary and baseline acceptance gate static/runtime check')
 
@@ -2905,9 +3388,6 @@ def _l833a_session_dirs():
             _dirs.append(_active)
     return _dirs
 
-def _l833a_material_edit(text: str) -> bool:
-    return bool(re.search(r'material project/source edits?\s*:\s*(?:YES|STARTED)|material project-file edits?\s*:\s*(?:YES|STARTED)|project-file diff\s*:\s*(?:YES|PRESENT)|Files/areas about to be edited\s*:', text, re.I))
-
 def _l833a_ius_required_or_requested(scope: str, ledger: str) -> bool:
     scope_required = bool(re.search(r'Implementation units required\s*:\s*YES|IU required/requested decision\s*:\s*REQUIRED', scope, re.I))
     ledger_requested = bool(re.search(r'IU Planning requested by user|Implementation units requested by user|IU required/requested decision\s*:\s*REQUIRED', ledger, re.I))
@@ -2917,22 +3397,22 @@ def _l833a_iu_plan_accepted(ledger: str, scope: str) -> bool:
     text = ledger + '\n' + scope
     return bool(re.search(r'IU_PLAN_ACCEPTED\s*:\s*(?:PASS|YES|ACCEPTED)|IU plan status\s*:\s*ACCEPTED', text, re.I))
 
-def _l833a_iu_execution_authorized(ledger: str) -> bool:
-    return bool(re.search(r'IU_EXECUTION_AUTHORIZED\s*:?\s*(?:PASS|YES|AUTHORIZED)|\|\s*IU_EXECUTION_AUTHORIZED\s*\|[^\n]*\|\s*(?:PASS|YES|AUTHORIZED)\s*\|', ledger, re.I))
-
 for _session_dir in _l833a_session_dirs():
     _scope = (_session_dir / 'SESSION_SCOPE.md').read_text(errors='ignore') if (_session_dir / 'SESSION_SCOPE.md').exists() else ''
     _ledger = (_session_dir / 'SESSION_LEDGER.md').read_text(errors='ignore') if (_session_dir / 'SESSION_LEDGER.md').exists() else ''
     _combined = _scope + '\n' + _ledger
-    if not _l833a_material_edit(_combined):
+    if not _l832z_has_material_edit_signal(_md_content(_combined)):
         continue
-    if _l833a_ius_required_or_requested(_scope, _ledger) and not _l833a_iu_execution_authorized(_ledger):
-        fail(f'PROD-L8.33A material edit before accepted IU plan and IU_EXECUTION_AUTHORIZED in {_session_dir.relative_to(root)}')
+    if _l833a_ius_required_or_requested(_scope, _ledger) and not _iu_execution_gate(_session_dir, _ledger)['edits_covered']:
+        _report_session_finding(
+            _session_dir,
+            f'PROD-L8.33A material edit before accepted IU plan and IU_EXECUTION_AUTHORIZED in {_session_dir.relative_to(root)}',
+            source=_session_dir / 'SESSION_LEDGER.md',
+        )
     if re.search(r'No-IU rationale(?:, if applicable)?\s*:\s*(?:PENDING|TBD|$)', _scope, re.I) and not _l833a_ius_required_or_requested(_scope, _ledger):
         fail(f'PROD-L8.33A material edit without recorded no-IU rationale in {_session_dir.relative_to(root)}')
 
 print('PASS: HIRMOS PROD-L8.33A continue command integration gate and IU planning enforcement static/runtime check')
-
 
 
 # PROD-L8.33C-2 generated command and skill projection checks
@@ -3256,12 +3736,11 @@ print('PASS: HIRMOS PROD-L8.34 governed automated testing and test integrity sta
 
 # PROD-L8.33G carry-forward lifecycle consolidation checks
 for _rel, _phrases in {
-    'system/accepted-state/CARRY_FORWARD.md': ['single accepted-state authority for carry-forward lifecycle', 'Active Carry-Forward Register', 'Resolved Carry-Forward Register', 'CF-YYYYMMDD-NNN', 'source_ref', 'Removal / Resolution Concordance Rule', 'Accepted-State Maintenance Flow'],
     'core/commands/status.md': ['Carry-forward lifecycle concordance', 'Status Blocked By Carry-Forward Concordance Conflict', 'CF-YYYYMMDD-NNN', 'matching resolved carry-forward row'],
     'core/commands/close.md': ['Carry-Forward Attention block', 'CF-YYYYMMDD-NNN', 'source local ID', 'accepted-state maintenance'],
     'core/commands/start.md': ['Accepted-state maintenance classification', 'ACCEPTED_STATE_MAINTENANCE', 'CARRY_FORWARD_RESOLUTION'],
     'core/commands/continue.md': ['Accepted-state maintenance continue gate', 'accepted-state-only write boundary', 'Resolved Carry-Forward Register'],
-    'core/protocol/CLOSE_ARCHIVE_AND_ACCEPTED_STATE.md': ['Carry-forward lifecycle consolidation', 'Carry-Forward Attention block', 'CF-YYYYMMDD-NNN'],
+    'core/protocol/CLOSE_ARCHIVE_AND_ACCEPTED_STATE.md': ['Carry-forward lifecycle consolidation', 'Carry-Forward Attention block', 'CF-YYYYMMDD-NNN', 'single accepted-state authority', 'Active Carry-Forward Register', 'Resolved Carry-Forward Register', 'source_ref', 'Removal / Resolution Concordance Rule', 'Accepted-State Maintenance Flow', 'Only items with close-time disposition `APPROVED_CARRY_FORWARD` may appear', 'Approval / deferral source', 'Carry-Forward Lifecycle Rule', 'explicit approval/deferral source'],
     'integrations/agent-tools/capsules/commands/status.md': ['Carry-forward concordance', 'CARRY_FORWARD.md', 'hirmos start'],
     'integrations/agent-tools/capsules/commands/close.md': ['Carry-Forward Attention', 'CF-YYYYMMDD-NNN'],
     'integrations/agent-tools/capsules/commands/start.md': ['ACCEPTED_STATE_MAINTENANCE', 'CARRY_FORWARD_RESOLUTION'],
@@ -3433,8 +3912,7 @@ for rel, phrases in {
     'core/templates/system/history/sessions/ARCHIVE_MANIFEST.md': ['history-only archive manifest', 'Archived Session State Normalization', 'Active-Session Reset Verification', 'Post-Close Concordance'],
     'core/protocol/CLOSE_ARCHIVE_AND_ACCEPTED_STATE.md': ['PROD-L6 accepted-state/history alignment', 'ARCHIVE_MANIFEST.md is history-only', 'Current System State delivery pointers refreshed'],
     'core/protocol/CURRENT_SYSTEM_STATE.md': ['PROD-L6 accepted-state delivery pointer model', 'Delivery roadmap: `_hirmos/system/delivery/DELIVERY_PLAN.md`', 'Active delivery scope:', 'Archive manifest concordance'],
-    'core/templates/system/CURRENT_SYSTEM_STATE.md': ['Delivery roadmap: none / `_hirmos/system/delivery/DELIVERY_PLAN.md`', 'Active delivery scope: none / `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md`', 'Archive manifest concordance'],
-    'system/accepted-state/CURRENT_SYSTEM_STATE.md': ['Delivery roadmap: none / `_hirmos/system/delivery/DELIVERY_PLAN.md`', 'Active delivery scope: none / `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md`', 'Archive manifest concordance'],
+    'core/templates/system/CURRENT_SYSTEM_STATE.md': ['Delivery roadmap | none / `_hirmos/system/delivery/DELIVERY_PLAN.md`', 'Active delivery scope | none / `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md`', 'Archive manifest concordance'],
     'core/commands/status.md': ['Delivery roadmap path', 'Active delivery scope path', 'Status Blocked By Delivery Pointer Conflict'],
     'core/commands/close.md': ['PROD-L6 accepted-state/history/archive alignment', 'ARCHIVE_MANIFEST.md', 'Current System State delivery pointers'],
     'docs/2-methodology/close-archive-and-accepted-state.md': ['ARCHIVE_MANIFEST.md', 'history-only archive manifest', 'accepted-state concordance'],
@@ -3492,40 +3970,27 @@ first_version_excluded = {
     'tools/test_validator_regressions.py',
 }
 text_suffixes = {'.md', '.json', '.txt', '.yml', '.yaml'}
-# Legacy runtime-authority names are forbidden across shipped framework text surfaces.
-# Project/domain markers are forbidden only in framework doctrine/payload surfaces;
-# generated project artifacts may and must mention the user's project/features.
-framework_surface_prefixes = (
-    'core/', 'docs/', 'extensions/', 'integrations/', 'stacks/', 'tools/',
-    'AGENTS.md', 'README.md', 'CHANGELOG.md', 'UPGRADE_GUIDE.md',
-    'hirmos.config.json', 'inputs/README.md', 'inputs/uploads/README.md',
-    'inputs/prototypes/README.md', 'inputs/references/README.md',
-)
-generated_project_prefixes = (
-    'session/', 'system/accepted-state/', 'system/history/', 'inputs/uploads/',
-    'inputs/prototypes/', 'inputs/references/',
-)
-for candidate in root.rglob('*'):
+# Framework text hygiene must not interpret user source material, historical
+# prose, product names or independent extension content as framework doctrine.
+for candidate in _framework_files():
     if not candidate.is_file():
         continue
-    rel = str(candidate.relative_to(root))
-    if rel in first_version_excluded:
-        continue
-    if candidate.suffix not in text_suffixes:
+    rel = candidate.relative_to(root).as_posix()
+    if rel in first_version_excluded or candidate.suffix not in text_suffixes:
         continue
     body = candidate.read_text(errors='ignore')
     for marker in first_version_forbidden_markers:
         if marker in body:
             fail(f'PROD-L8 first-version surface contains forbidden legacy marker {marker!r}: {rel}')
-    if rel.startswith(generated_project_prefixes):
+    if not (rel.startswith(('core/', 'docs/', 'extensions/', 'integrations/', 'stacks/', 'tools/'))
+            or rel in {'AGENTS.md', 'README.md', 'CHANGELOG.md', 'UPGRADE_GUIDE.md'}):
         continue
-    if rel.startswith(framework_surface_prefixes):
-        project_example_doc = rel == 'docs/1-use-hirmos/getting-started/first-real-run.md'
-        for marker in project_specific_forbidden_markers:
-            if project_example_doc and marker in {'MenuGen'}:
-                continue
-            if marker in body:
-                fail(f'PROD-L8 project-agnostic framework surface contains forbidden marker {marker!r}: {rel}')
+    project_example_doc = rel == 'docs/1-use-hirmos/getting-started/first-real-run.md'
+    for marker in project_specific_forbidden_markers:
+        if project_example_doc and marker in {'MenuGen'}:
+            continue
+        if marker in body:
+            fail(f'PROD-L8 project-agnostic framework surface contains forbidden marker {marker!r}: {rel}')
 for legacy_path in [
     root/'core/protocol/REQUIREMENTS_BASELINE.md',
     root/'core/templates/session/REQUIREMENTS_BASELINE.md',
@@ -3544,10 +4009,9 @@ for required_path in [
 print('PASS: HIRMOS PROD-L8 legacy surface removal and first-version alignment static check')
 
 # PROD-L8.14 accepted-state navigation authority checks
-css_body = (root/'system/accepted-state/CURRENT_SYSTEM_STATE.md').read_text(errors='ignore')
 for phrase in ['accepted-state navigation authority', 'Work History Ledger', 'Source Artifact Index', 'concise navigation summary only', 'not the complete requirements, design, scope']:
-    if phrase.lower() not in css_body.lower():
-        fail(f'PROD-L8.14 CURRENT_SYSTEM_STATE.md missing navigation/ledger phrase: {phrase}')
+    if phrase.lower() not in (root/'core/templates/system/CURRENT_SYSTEM_STATE.md').read_text(errors='ignore').lower():
+        fail(f'PROD-L8.14 current-state template missing navigation/ledger phrase: {phrase}')
 for forbidden in ['system/accepted-state/REQUIREMENTS.md', 'system/accepted-state/DESIGN.md', 'system/accepted-state/SYSTEM_SCOPE.md', 'system/accepted-state/DECISIONS.md', 'system/accepted-state/ACCEPTED_CHANGES.md', 'system/accepted-state/DECISION_LOG.md']:
     path = root / forbidden
     if path.exists():
@@ -3592,7 +4056,6 @@ if 'pending user input' in (root/'core/templates/checkpoints/DELIVERY_BASELINE_C
 print('PASS: HIRMOS PROD-L8.15 current-state source reading and runtime freshness static check')
 
 
-
 # PROD-L8.5 session ledger ledger slimming and responsibility realignment checks
 execution_template = (root / 'core/templates/session/SESSION_LEDGER.md').read_text()
 execution_lines = execution_template.splitlines()
@@ -3631,9 +4094,8 @@ start_checkpoint_body = start_checkpoint_template.read_text(errors='ignore')
 for phrase in [
     'Recommended Baseline — Review or Change',
     '_hirmos/session/unresolved-items.md#Current Checkpoint Feed',
-    'If you run `hirmos continue`, HIRMOS will treat this recommended baseline as accepted unless you request changes first',
+    'The selected focus-specific template is the sole publication authority',
     'Accept baseline',
-    'Ask for technical review summary',
     'Do not create or reference full implementation-unit artifacts before the session scope baseline has been accepted or amended',
 ]:
     if phrase not in start_checkpoint_body:
@@ -3862,7 +4324,6 @@ for rel, phrases in {
     'core/templates/session/EVIDENCE.md': ['PROD-L8.21 Acceptance Evidence Semantics', 'Implementation accepted', 'Runtime verified', 'Production verified'],
     'core/protocol/VALIDATION_AND_EVIDENCE.md': ['PROD-L8.21 Acceptance Evidence Semantics', 'implementation accepted', 'runtime verified', 'production verified'],
     'core/templates/system/CURRENT_SYSTEM_STATE.md': ['PROD-L8.21 Source Artifact Index Placeholder Rule', 'none', 'not separately created'],
-    'system/accepted-state/CARRY_FORWARD.md': ['PROD-L8.21 Carry-Forward Template Concordance', 'Carry-Forward Lifecycle Rule'],
     'core/protocol/CLOSE_ARCHIVE_AND_ACCEPTED_STATE.md': ['PROD-L8.21 close-time concordance hardening', 'timestamp completeness and monotonicity', 'evidence semantics separation'],
 }.items():
     body = (root/rel).read_text(errors='ignore')
@@ -3923,15 +4384,6 @@ def _generated_session_dirs():
         # The shipped framework idle template has no real session id and no IUs; runtime checks below no-op unless real artifacts exist.
         dirs.append(active)
     return dirs
-
-
-def _iu_files(session_dir):
-    paths = []
-    for sub in ['implementation-units', 'implementation_units']:
-        d = session_dir / sub
-        if d.exists():
-            paths.extend(sorted(p for p in d.glob('IU-*.md') if p.is_file()))
-    return paths
 
 
 def _nonblank_lines(text):
@@ -3998,14 +4450,10 @@ if delivery_root.exists():
     plan = delivery_root / 'DELIVERY_PLAN.md'
     if plan.exists():
         plan_txt = plan.read_text(errors='ignore')
-        accepted_phase_ids = []
-        for phase_path in delivery_root.glob('*/phases/PHASE-*.md'):
-            txt = phase_path.read_text(errors='ignore')
-            if re.search(r'Lifecycle status\s*:\s*(ACCEPTED|CLOSED|PARTIAL)', txt, re.I):
-                accepted_phase_ids.append(phase_path.stem)
-        for phase_id in accepted_phase_ids:
-            if not re.search(rf'{re.escape(phase_id)}[^\n]{{0,160}}(ACCEPTED|CLOSED|PARTIAL|completed|closed)', plan_txt, re.I):
-                fail(f'PROD-L8.23 DELIVERY_PLAN.md missing close/status row for {phase_id}')
+        # A status pointer is a projection of the actual phase owner, not a
+        # keyword anywhere in the roadmap (nor a same-numbered sibling phase).
+        for problem in _phase_status_pointer_problems(root, plan_txt, _read_optional_text(root / 'session/SESSION_STATE.json')):
+            fail('PROD-L8.23 phase navigation FACT: ' + problem)
 
 # Current system state source index placeholder check for generated current-state files.
 css = root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md'
@@ -4210,17 +4658,14 @@ for session_dir in _generated_session_dirs():
             if not re.search(r'history|archiv|closed|terminal', serialized, re.I):
                 fail(f'PROD-L8.26 archived SESSION_STATE.json points to active session authority without history normalization in {state_path.relative_to(root)}')
 
-# Generated delivery unresolved live-only guard: closed/accepted delivery should not retain current OPEN/PENDING delivery items without carry-forward/blocking disclosure.
+# Generated delivery-close item concordance: actual owned disposition, not
+# global lexical presence of the template's allowed outcomes.
 if delivery_root.exists():
-    for unresolved_path in delivery_root.glob('*/unresolved-items.md'):
-        utxt = unresolved_path.read_text(errors='ignore')
-        parent_scope = unresolved_path.parent / 'DELIVERY_SCOPE.md'
-        stxt = parent_scope.read_text(errors='ignore') if parent_scope.exists() else ''
-        closedish = re.search(r'(Delivery result|Delivery verdict|Delivery status|Final delivery result)\s*:\s*(CLOSED|ACCEPTED|PASS|PARTIAL|CLOSED_ACCEPTED|CLOSED_PARTIAL)', stxt, re.I)
-        stale_open = re.search(r'Status\s*:\s*(OPEN|PENDING|CARRIED|REVIEWABLE)\b', utxt, re.I)
-        has_disposition = re.search(r'(CARRY_FORWARD|BLOCKING|SUPERSEDED|RECONCILED|ACCEPTED_WITH_LIMITATIONS|live-only)', utxt, re.I)
-        if closedish and stale_open and not has_disposition:
-            fail(f'PROD-L8.26 delivery unresolved register has stale open current items after close: {unresolved_path.relative_to(root)}')
+    plan_path = delivery_root / 'DELIVERY_PLAN.md'
+    plan_text = plan_path.read_text(encoding='utf-8') if plan_path.is_file() else ''
+    for scope_path in delivery_root.glob('*/DELIVERY_SCOPE.md'):
+        for problem in _delivery_close_problems(root, scope_path, plan_text):
+            fail(f'PROD-L8.26 {problem}: {scope_path.parent.relative_to(root)}; inspect {scope_path.relative_to(root)} and {scope_path.with_name("unresolved-items.md").relative_to(root)}')
 
 # Generated delivery/current-state runtime overclaim guard.
 combined_delivery_state_text = ''
@@ -4332,6 +4777,8 @@ _L8_28_RECORD_MARKERS = [
 ]
 
 def _session_claims_implementation_complete(session_dir, execution_body):
+    if not _is_archived_session_dir(session_dir):
+        return _active_lifecycle_claim(session_dir, execution_body)
     combined = execution_body
     for name in ['SESSION_SCOPE.md', 'EVIDENCE.md']:
         p = session_dir / name
@@ -4381,12 +4828,14 @@ if delivery_root.exists():
     plan = delivery_root / 'DELIVERY_PLAN.md'
     if plan.exists():
         plan_txt = plan.read_text(errors='ignore')
-        closed_scope_exists = any(re.search(r'Delivery status\s*:\s*(CLOSED|CLOSED_PARTIAL|CLOSED_ACCEPTED|ACCEPTED)', p.read_text(errors='ignore'), re.I) for p in delivery_root.glob('*/DELIVERY_SCOPE.md'))
-        if closed_scope_exists and re.search(r'Delivery status\s*:\s*active|current/final phase\s*:\s*PHASE-0?1\s*\(ready_for_adoption\)', plan_txt, re.I):
-            fail('PROD-L8.28 DELIVERY_PLAN.md contradicts closed delivery scope with stale active/current-phase posture')
+        # Compare the status of the same delivery, never a completed predecessor
+        # with a different active successor. The existing close reader owns claims.
+        for identity, path, status in _delivery_index_rows(plan_txt):
+            scope = delivery_root / identity / 'DELIVERY_SCOPE.md'
+            if path == f'_hirmos/system/delivery/{identity}/DELIVERY_SCOPE.md' and scope.is_file() and status.upper() == 'ACTIVE' and _delivery_completion_signals(scope.read_text(errors='ignore'), plan_txt, identity)[0]:
+                fail('PROD-L8.28 DELIVERY_PLAN.md contradicts closed delivery scope with stale active/current-phase posture')
 
 print('PASS: HIRMOS PROD-L8.28 generated IU instantiation and active close concordance static/runtime check')
-
 
 
 # PROD-L8.30A full bootstrap answer reinstatement and IU action-gate correction
@@ -4442,48 +4891,11 @@ for rel in ['core/bootstrap.md', 'core/protocol/SESSION_ARTIFACTS.md', 'core/com
     if ('REVALIDATED_FROM_' + 'ARCHIVED_BOOTSTRAP') in body or ('REANSWERED_FROM_CORE_' + 'BECAUSE_PRIOR_BOOTSTRAP_NOT_FOUND') in body or ('NEWLY_' + 'ANSWERED_FROM_CORE') in body:
         fail(f'PROD-L8.30A {rel} still exposes retired bootstrap recovery-chain labels')
 
-_ALLOWED_BOOTSTRAP_BASIS = {
-    'ANSWERED_FROM_CURRENT_ARTIFACTS',
-    'ANSWERED_FROM_ARCHIVED_PROJECT_HISTORY',
-    'ANSWERED_FROM_CORE_PROTOCOLS',
-    'ANSWERED_FROM_CURRENT_AND_ARCHIVED_SOURCES',
-    'ANSWERED_FROM_CURRENT_AND_CORE_SOURCES',
-}
-_FORBIDDEN_BOOTSTRAP_SHORTCUTS = [
-    r'REVALIDATED_FROM_' + r'ARCHIVED_BOOTSTRAP',
-    r'same as previous session',
-    r'see prior session',
-    r'satisfied from chat context',
-    r'chat memory',
-    r'compressed chat summar',
-    r'prior model memory',
-    r'unstated recollection',
-    r'recovered from archived bootstrap',
-    r'revalidated from archived bootstrap',
-]
 for session_dir in _generated_session_dirs():
     bp = session_dir / 'bootstrap' / 'BOOTSTRAP_REPORT.md'
-    if not bp.exists():
-        continue
-    txt = bp.read_text(errors='ignore')
-    for i in range(1, 17):
-        if not re.search(rf'(?m)^\s*Q{i}\b|^\s*{i}\.', txt):
-            fail(f'PROD-L8.30A bootstrap report missing Q{i} full answer in {bp.relative_to(root)}')
-    q_count = len(set(re.findall(r'(?m)^\s*Q(\d{1,2})\b', txt)))
-    numbered_count = len(set(re.findall(r'(?m)^\s*(\d{1,2})\.\s+', txt)))
-    if max(q_count, numbered_count) < 16:
-        fail(f'PROD-L8.30A bootstrap report has fewer than 16 identifiable answers in {bp.relative_to(root)}')
-    if txt.count('Answer:') < 16 or txt.count('Source:') < 16 or txt.count('Answer basis:') < 16:
-        fail(f'PROD-L8.30A bootstrap report does not include Answer/Source/Answer basis for all 16 answers in {bp.relative_to(root)}')
-    for pattern in _FORBIDDEN_BOOTSTRAP_SHORTCUTS:
-        if re.search(pattern, txt, re.I):
-            fail(f'PROD-L8.30A bootstrap report uses forbidden memory/prior-bootstrap shortcut in {bp.relative_to(root)}: {pattern}')
-    if re.search(r'_hirmos/system/history/sessions/.*/bootstrap/BOOTSTRAP_REPORT\.md', txt, re.I):
-        fail(f'PROD-L8.30A bootstrap report cites archived bootstrap as answer source in {bp.relative_to(root)}')
-    basis_values = set(re.findall(r'Answer basis:\s*([A-Z_]+)', txt))
-    invalid_basis = sorted(v for v in basis_values if v not in _ALLOWED_BOOTSTRAP_BASIS)
-    if invalid_basis:
-        fail(f'PROD-L8.30A bootstrap report has invalid answer basis labels in {bp.relative_to(root)}: {invalid_basis}')
+    if bp.exists():
+        for problem in _bootstrap_answer_problems(bp.read_text(errors='ignore')):
+            fail(f'PROD-L8.30A bootstrap report {problem} in {bp.relative_to(root)}')
 
 for session_dir in _generated_session_dirs():
     iu_paths = _iu_files(session_dir)
@@ -4493,18 +4905,15 @@ for session_dir in _generated_session_dirs():
     execution_body = execution_path.read_text(errors='ignore') if execution_path.exists() else ''
     claims_complete = _session_claims_implementation_complete(session_dir, execution_body)
     ledger_admits_code_first = bool(re.search(r'code\s+(?:preceded|before)\s+IU|IU\s+(?:seal|contract|authority).*after\s+(?:code|material edits)|recorded deviation.*code preceded IU|Retrospective checkpoint or IU expansion:\s*YES|IU files created before material edits:\s*NO|Contract-before-code.*deviation', execution_body, re.I | re.S))
-    if claims_complete:
-        if not re.search(r'Active generated-artifact validation result:\s*PASS', execution_body, re.I):
-            fail(f'PROD-L8.30A implementation_complete claim without active generated-artifact validation PASS in {session_dir.relative_to(root)}')
-        if re.search(r'Active generated-artifact validation result:\s*(FAIL|BLOCKED|NOT_RUN|PENDING)', execution_body, re.I):
-            fail(f'PROD-L8.30A implementation_complete claim while active generated-artifact validation is not PASS in {session_dir.relative_to(root)}')
     if ledger_admits_code_first and claims_complete and not re.search(r'GOVERNANCE_DEVIATION|CLOSED_PARTIAL|ROUTE_BACK_REQUIRED|BLOCKED|FAIL', execution_body, re.I):
         fail(f'PROD-L8.30A code-before-IU deviation cannot support clean implementation_complete in {session_dir.relative_to(root)}')
     for iu_path in iu_paths:
         iu_txt = iu_path.read_text(errors='ignore')
         if ledger_admits_code_first and re.search(r'Contract sealed before material edits:\s*YES', iu_txt, re.I):
             fail(f'PROD-L8.30A IU falsely claims clean pre-edit seal while session ledger admits code-before-IU deviation: {iu_path.relative_to(root)}')
-        if re.search(r'Contract sealed before material edits:\s*YES', iu_txt, re.I) and re.search(r'(retrospective|backfill|after material edits|code preceded|governance deviation)', iu_txt, re.I):
+        # The metadata field records a later route-back. Inspect its value for a timing conflict.
+        timing_text = re.sub(r'(?im)^ {0,3}(?:[-*+]\s+)?Contract reopened after material edits[ \t]*:', '', _md_content(iu_txt))
+        if re.search(r'Contract sealed before material edits:\s*YES', iu_txt, re.I) and re.search(r'(retrospective|backfill|after material edits|code preceded|governance deviation)', timing_text, re.I):
             fail(f'PROD-L8.30A IU contains internal contradiction around pre-edit seal timing: {iu_path.relative_to(root)}')
 
 print('PASS: HIRMOS PROD-L8.30A full bootstrap answer reinstatement and IU action-gate correction static/runtime check')
@@ -4611,13 +5020,12 @@ for rel, phrases in l830c_required.items():
 print('PASS: HIRMOS PROD-L8.30C phase-count honesty and governed pause response clarity static check')
 
 
-
 # PROD-L8.31 generated-run mechanical gate enforcement
 l831_required = {
     'core/protocol/VALIDATION_AND_EVIDENCE.md': [
         'PROD-L8.31 Generated-Run Mechanical Gate Enforcement',
         'full bootstrap answers are missing or summary-only',
-        'implementation units are planned/required but no full `IU-xx.md` files exist',
+        'planned IU files must exist once IU planning is complete',
         'aggregate generated-run failures',
     ],
     'core/commands/start.md': ['PROD-L8.31 Generated-Run Start Gate', 'complete bootstrap quiz', 'expected full `IU-xx.md` files exist'],
@@ -4628,8 +5036,6 @@ l831_required = {
     'core/templates/session/SESSION_SCOPE.md': ['PROD-L8.31 Planned IU Count Gate', 'Planned IU count:', 'Implementation may begin before full IU artifacts exist: NO'],
     'core/templates/session/implementation-units/IU.md': ['PROD-L8.31 Mechanical IU Completeness Gate', 'Full IU contract sections populated before material edits', 'Unit Result present before implementation-complete claim'],
     'core/templates/system/CURRENT_SYSTEM_STATE.md': ['PROD-L8.31 Generated-Run Pointer Concordance Gate', 'Generated-run mechanical gate result reflected'],
-    'system/accepted-state/CURRENT_SYSTEM_STATE.md': ['PROD-L8.31 Generated-Run Pointer Concordance Gate', 'Generated-run mechanical gate result reflected'],
-    'system/accepted-state/CARRY_FORWARD.md': ['PROD-L8.31 Carry-Forward Approval Source Gate', 'explicit approval/deferral source'],
     'extensions/implementation-agent/capabilities/implementation-unit-planning/entrypoints/default.md': ['PROD-L8.31 Planned-IU Materialization Gate', 'planned IU count', 'actual full IU files'],
     'extensions/implementation-agent/capabilities/implementation-execution/entrypoints/default.md': ['PROD-L8.31 Mechanical Execution Block', 'planned IU count does not match actual full IU files'],
     'docs/2-methodology/implementation-evidence-and-claim-reconciliation.md': ['## Generated-Run Mechanical Gates', 'report all generated-run gate failures'],
@@ -4649,12 +5055,58 @@ _L831_IU_PLAN_PATTERNS = [
 _L831_LIFECYCLE_CLAIM = r'(implementation[_ -]complete|implementation complete|ready to close|phase acceptance|phase accepted|delivery acceptance|delivery accepted|CLOSED_ACCEPTED|CLOSED_PARTIAL|close claim|clean close)'
 
 def _l831_claims_lifecycle(session_dir, execution_body):
+    if not _is_archived_session_dir(session_dir):
+        return _active_lifecycle_claim(session_dir, execution_body)
     combined = execution_body
     for name in ['SESSION_SCOPE.md', 'EVIDENCE.md']:
         p = session_dir / name
         if p.exists():
             combined += '\n' + p.read_text(errors='ignore')[:120000]
-    return bool(re.search(_L831_LIFECYCLE_CLAIM, combined, re.I))
+    return _l832k_completion_stage_claimed(session_dir) or bool(re.search(_L831_LIFECYCLE_CLAIM, combined, re.I))
+
+def _completion_result_problem(session_dir, ledger):
+    """Read the latest owning record, not PASS text elsewhere in the ledger.
+
+    A candidate may await its own result but cannot reuse a prior boundary.
+    Close uses a fresh record even if it occurs in the same continuation pass.
+    """
+    records = _md_section_records(ledger, 'Generated-Run Mechanical Gate Record')
+    if not records:
+        return 'lifecycle claim without mechanical gate record'
+    _, suffix, body = records[-1]
+    name = 'PRE_CLOSE_SESSION_STATE.json' if _is_archived_session_dir(session_dir) and (session_dir / 'PRE_CLOSE_SESSION_STATE.json').is_file() else 'SESSION_STATE.json'
+    number = _session_state_value(session_dir, 'continuation_pass', name)
+    stage = _session_state_value(session_dir, 'lifecycle_stage', name)
+    scope = _read_optional_text(session_dir / 'SESSION_SCOPE.md')
+    boundary = 'pre-close' if _is_archived_session_dir(session_dir) or stage == 'close_ready' or _recorded_final_close(scope, ledger) else 'implementation completion'
+    match = re.fullmatch(r'\s*[—–-]\s*Pass (\d+) \((implementation completion|pre-close)\)\s*', suffix, re.I)
+    if type(number) is not int or not match or int(match[1]) != number or match[2].lower() != boundary:
+        return f'current mechanical gate record must identify Pass {number} ({boundary})'
+    tables = _md_tables(re.split(r'(?m)^#{1,6}[ \t]+', body, maxsplit=1)[0])
+    if len(tables) != 1 or sorted(tables[0][0]) != ['gate', 'value']:
+        return 'current mechanical gate record requires one Gate / Value table'
+    header, table = tables[0]
+    rows = {}
+    for cells in table:
+        key = _named_cell(header, cells, 'gate')
+        if key in ('Active generated-artifact validation result', 'Mechanical gate decision: PASS / FAIL / BLOCKED'):
+            rows.setdefault(key, []).append(_named_cell(header, cells, 'value') if len(cells) == len(header) else None)
+    candidate = _checking_completion_candidate(session_dir)
+    for label, allowed in (
+        ('Active generated-artifact validation result', ('PASS', 'FAIL', 'BLOCKED', 'NOT_RUN', 'PENDING')),
+        ('Mechanical gate decision: PASS / FAIL / BLOCKED', ('PASS', 'FAIL', 'BLOCKED', 'NOT_RUN', 'PENDING')),
+    ):
+        values = rows.get(label, [])
+        if len(values) != 1 or values[0] is None:
+            return f'current mechanical gate record requires exactly one readable {label} row'
+        value = values[0]
+        if candidate and value == 'PENDING':
+            continue
+        status, problem = _leading_status(value, allowed, approving='PASS')
+        if problem or status != 'PASS' or value != 'PASS':
+            return f'current mechanical gate record {label} is not PASS: {problem or value!r}'
+    return None
+
 
 def _l831_planned_iu_count(text):
     patterns = [
@@ -4673,6 +5125,59 @@ def _l831_planned_iu_count(text):
 
 def _l831_iu_required(text):
     return any(re.search(p, text, re.I) for p in _L831_IU_PLAN_PATTERNS)
+
+def _l831_neutral_entry_iu_marker(session_dir, scope, ledger, planned_count, actual_iu_paths, claims_lifecycle):
+    """A blocked, unadopted phase can record future IU applicability only.
+
+    The exact deferred marker is not an operative IU plan. Require the
+    independent machine, scope and nonauthorizing gate facts before ignoring
+    this one marker; concrete planning and materialization remain prohibited.
+    """
+    if (_is_archived_session_dir(session_dir) or planned_count is not None or actual_iu_paths or claims_lifecycle
+            or _session_state_value(session_dir, 'status') != 'blocked'
+            or _session_state_value(session_dir, 'lifecycle_stage') != 'blocked'
+            or _session_state_value(session_dir, 'session_focus') != 'phase_session_baseline'
+            or _session_state_value(session_dir, 'active_phase') is not None
+            or _session_state_value(session_dir, 'recommended_next_command') != 'hirmos continue'
+            or _baseline_scope_values(scope) != (['BLOCKED'], ['NO'])):
+        return False
+    marker = 'TO_BE_DETERMINED_AFTER_SCOPE_ACCEPTANCE'
+    sections = _md_sections(scope, 'Implementation Boundary and IU Planning Pointers')
+    if (len(sections) != 1 or _md_fields(sections[0], 'Implementation units required') != [marker]
+            or _md_fields(_md_content(scope + '\n' + ledger), 'Implementation units required') != [marker]):
+        return False
+    without = re.sub(r'(?m)^[-*+] Implementation units required: ' + marker + r'[ \t]*$', '', _md_content(scope + '\n' + ledger))
+    if (_l831_iu_required(without) or re.search(r'(?i)\bPlanned IU ID\b|\bIU-\d+\b', sections[0])
+            or _material_start_evidence(ledger) or _l832z_has_material_edit_signal(without)):
+        return False
+    adoption = _md_sections(scope, 'Active Durable Phase Adoption')
+    entry = _md_sections(scope, 'Phase Entry Gate Evidence')
+    if (len(adoption) != 1 or _md_fields(adoption[0], 'Adoption status') != ['BLOCKED']
+            or len(entry) != 1 or _md_fields(entry[0], 'Phase Entry Gate status') != ['BLOCKED']):
+        return False
+    rows, defects = _continuation_register(ledger)
+    if (_pass_register_problem(rows, defects, _session_state_value(session_dir, 'continuation_pass'))
+            or any(set(row['types']) & {'INITIAL_IMPLEMENTATION', 'IU_EXECUTION_AUTHORIZATION', 'CORRECTIVE_PASS', 'CLOSE_PREPARATION'} for row in rows)):
+        return False
+    for name in ('BASELINE_ACCEPTED_OR_AMENDED', _PRE_EDIT_GATE):
+        records, problem = _start_gate_structure(ledger, name)
+        if problem or len(records) != 1 or _named_cell(*records[0], 'status') != 'BLOCKED':
+            return False
+    gate_sections = _md_sections(ledger, 'IU Planning / IU Execution Boundary Record')
+    if len(gate_sections) != 1:
+        return False
+    tables = list(_owner_tables(ledger, 'IU Planning / IU Execution Boundary Record'))
+    if len(tables) != 1:
+        return False
+    h, entries = tables[0]
+    gate_rows = [(_named_cell(h, cells, 'gate'), _named_cell(h, cells, 'status')) for cells in entries]
+    direct = re.split(r'(?m)^#{1,6}[ \t]+', gate_sections[0], maxsplit=1)[0]
+    if (len(gate_rows) != 3 or set(gate_rows) != {('IU_PLANNING_REQUIRED', 'PENDING'), ('IU_PLANNING_COMPLETE', 'PENDING'), ('IU_EXECUTION_AUTHORIZED', 'BLOCKED')}
+            or sum(_md_row_cells(line) is not None for line in direct.splitlines()) != len(entries) + 2
+            or any(len(cells) != len(h) for cells in entries)):
+        return False
+    gate = _iu_execution_gate(session_dir, ledger)
+    return gate['status'] == 'BLOCKED' and not (gate['claims_approval'] or gate['claims_plan_complete'] or gate['structure_problems'] or gate['evidence_problems'])
 
 def _l831_full_iu(path):
     txt = path.read_text(errors='ignore')
@@ -4700,10 +5205,8 @@ for session_dir in _generated_session_dirs():
     # Full bootstrap is a start gate, not only an end gate.
     bp = session_dir / 'bootstrap' / 'BOOTSTRAP_REPORT.md'
     if (execution_path.exists() or scope_path.exists()) and bp.exists():
-        btxt = bp.read_text(errors='ignore')
-        identifiable = max(len(set(re.findall(r'(?m)^\s*Q(\d{1,2})\b', btxt))), len(set(re.findall(r'(?m)^\s*(\d{1,2})\.\s+', btxt))))
-        if identifiable < 16 or btxt.count('Answer:') < 16 or btxt.count('Source:') < 16 or btxt.count('Answer basis:') < 16:
-            fail(f'PROD-L8.31 generated session did not mechanically start: incomplete bootstrap answers in {bp.relative_to(root)}')
+        if _bootstrap_answer_problems(bp.read_text(errors='ignore')):
+            fail(f'PROD-L8.31 generated session did not mechanically start: incomplete or invalid bootstrap answers in {bp.relative_to(root)}')
     elif execution_path.exists() and not bp.exists():
         fail(f'PROD-L8.31 generated session has execution ledger but no bootstrap report: {session_dir.relative_to(root)}')
 
@@ -4712,27 +5215,130 @@ for session_dir in _generated_session_dirs():
     actual_iu_paths = _iu_files(session_dir)
     full_iu_paths = [p for p in actual_iu_paths if _l831_full_iu(p)]
     light_no_iu = bool(re.search(r'LIGHTWEIGHT_NO_IU', combined, re.I))
+    active_pass = _session_state_value(session_dir, 'continuation_pass')
+    before_planning = False
+    neutral_entry = iu_required and _l831_neutral_entry_iu_marker(session_dir, scope_body, execution_body, planned_count, actual_iu_paths, claims_lifecycle)
+    pre_adoption = (not _is_archived_session_dir(session_dir)
+                    and _session_state_value(session_dir, 'status') == 'blocked'
+                    and _session_state_value(session_dir, 'lifecycle_stage') == 'blocked'
+                    and _session_state_value(session_dir, 'session_focus') == 'phase_session_baseline'
+                    and _session_state_value(session_dir, 'active_phase') is None)
+    explicit_plan = bool(re.search(r'(?im)^\s*[-*+]?[ \t]*(?:Implementation units required|IU mode / IU planned):[ \t]*YES\b', _md_content(combined)))
+    if pre_adoption and (actual_iu_paths or (iu_required and (planned_count is not None or explicit_plan))):
+        fail(f'PROD-L8.31 operative IU planning or materialization before phase adoption in {session_dir.relative_to(root)}')
+    if neutral_entry:
+        iu_required = False
+    if iu_required and not light_no_iu:
+        statuses, approvals = _baseline_scope_values(scope_body)
+        rows, register_problems = _continuation_register(execution_body)
+        # A delivery decision or a blocked pass can precede the first session
+        # baseline. Only the current owned session authority determines when
+        # full IU contracts become required. The register still must reconcile.
+        baseline_rows, baseline_problem = _start_gate_structure(execution_body, 'BASELINE_ACCEPTED_OR_AMENDED')
+        pending_baseline = (not baseline_problem and len(baseline_rows) == 1
+                            and _leading_status(_named_cell(*baseline_rows[0], 'status') or '', ('PASS', 'PENDING', 'BLOCKED', 'NOT_APPLICABLE', 'FAIL', 'FAILED')) == ('PENDING', None))
+        edit_rows, edit_problem = _start_gate_structure(execution_body, _PRE_EDIT_GATE, required=False)
+        pending_edit = (not edit_problem and (not edit_rows or (len(edit_rows) == 1
+                        and _leading_status(_named_cell(*edit_rows[0], 'status') or '', ('PASS', 'PENDING', 'BLOCKED', 'NOT_APPLICABLE', 'FAIL', 'FAILED')) in (('PENDING', None), ('BLOCKED', None), ('NOT_APPLICABLE', None)))))
+        gate = _iu_execution_gate(session_dir, execution_body)
+        iu_gate_sections = _md_sections(execution_body, 'IU Planning / IU Execution Boundary Record')
+        # The IU gate table may be absent before planning. If present, require
+        # one unambiguous nonauthorizing plan and execution record.
+        pending_iu = (not iu_gate_sections or (len(iu_gate_sections) == 1
+                      and gate['status'] == 'PENDING' and not gate['structure_problems']
+                      and not gate['evidence_problems']))
+        before_planning = (
+            not _is_archived_session_dir(session_dir)
+            and _session_state_value(session_dir, 'status') == 'active'
+            and _session_state_value(session_dir, 'session_focus') in ('session_baseline', 'phase_session_baseline')
+            and _session_state_value(session_dir, 'lifecycle_stage') == 'implementation_readiness'
+            and _session_state_value(session_dir, 'recommended_next_command') == 'hirmos continue'
+            and not _pass_register_problem(rows, register_problems, active_pass)
+            and not any(set(row['types']) & {'INITIAL_IMPLEMENTATION', 'IU_EXECUTION_AUTHORIZATION', 'CORRECTIVE_PASS', 'CLOSE_PREPARATION'} for row in rows)
+            and len(statuses) == 1 and _md_plain(statuses[0]) == 'UNDER_BASELINE_REVIEW'
+            and len(approvals) == 1 and _md_plain(approvals[0]) == 'PENDING'
+            and pending_baseline and pending_edit and pending_iu
+            and not gate['claims_approval'] and not gate['claims_plan_complete']
+            and not actual_iu_paths and not claims_lifecycle
+            and not _material_start_evidence(execution_body)
+            and not _l832z_has_material_edit_signal(_md_content(combined))
+        )
     if iu_required and not light_no_iu:
         if planned_count is None:
             fail(f'PROD-L8.31 IU mode/planning without concrete planned IU count in {session_dir.relative_to(root)}')
-        elif len(full_iu_paths) != planned_count:
+        elif not before_planning and len(full_iu_paths) != planned_count:
             fail(f'PROD-L8.31 planned IU count mismatch in {session_dir.relative_to(root)}: planned {planned_count}, full IU files {len(full_iu_paths)}, total IU files {len(actual_iu_paths)}')
-        if planned_count and not actual_iu_paths:
+        if not before_planning and planned_count and not actual_iu_paths:
             fail(f'PROD-L8.31 planned IUs but no IU files exist in {session_dir.relative_to(root)}')
     if actual_iu_paths and len(full_iu_paths) != len(actual_iu_paths):
         thin = [str(p.relative_to(root)) for p in actual_iu_paths if p not in full_iu_paths]
         fail(f'PROD-L8.31 thin or placeholder IU files detected: {thin}')
 
     if claims_lifecycle:
-        if not re.search(r'Active generated-artifact validation result:\s*PASS', execution_body, re.I):
-            fail(f'PROD-L8.31 lifecycle claim without active generated-artifact validation PASS in {session_dir.relative_to(root)}')
-        if not re.search(r'PROD-L8.31 Generated-Run Mechanical Gate Record', execution_body, re.I):
-            fail(f'PROD-L8.31 lifecycle claim without mechanical gate record in {session_dir.relative_to(root)}')
-        elif not re.search(r'Mechanical gate decision:\s*PASS', execution_body, re.I):
-            fail(f'PROD-L8.31 lifecycle claim without mechanical gate PASS in {session_dir.relative_to(root)}')
+        problem = _completion_result_problem(session_dir, execution_body)
+        if problem:
+            _report_session_finding(session_dir, f'PROD-L8.31 {problem} in {session_dir.relative_to(root)}', source=execution_path)
 
+# Carry-forward approval-source gate: the actual active register, not the
+# instructional examples formerly copied into the mutable record. This is a
+# record-consistency check, not authentication of an approval's human origin.
+def _accepted_carry_forward_approval_problems(body):
+    problems = []
+
+    def missing_source(value):
+        return (_is_placeholder(value, or_negative=True)
+                or re.match(r'(?i)^(?:TBD|TODO|UNKNOWN|PENDING)(?:\b|$)', _md_plain(value)) is not None
+                or _md_plain(value).lower() in {'direct user response approving deferral',
+                    'accepted partial-close decision', 'accepted baseline clause',
+                    'approval / deferral source', 'explicit approval/deferral source'})
+
+    def register(title):
+        sections = _md_sections(body, title)
+        if len(sections) != 1:
+            return []
+        own = re.split(r'(?m)^#{1,6}[ \t]+', sections[0], maxsplit=1)[0]
+        own = re.sub(r'(?m)^(\|[^\n]*\|)[ \t]*\n(?:[ \t]*\n)+(?=\|)', r'\1\n', own)
+        tables = _md_tables(own)
+        # Do not silently drop disconnected data rows outside a readable table.
+        if len(tables) != 1 or sum(_md_row_cells(line) is not None for line in own.splitlines()) != len(tables[0][1]) + 2:
+            return []
+        return tables
+    active = register('Active Carry-Forward Register')
+    resolved = register('Resolved Carry-Forward Register')
+    if len(active) != 1 or len(resolved) != 1:
+        problems.append('expected one active and one resolved carry-forward register table')
+    else:
+        header, rows = active[0]
+        if header.count('cf id') != 1 or header.count('approval / deferral source') != 1:
+            problems.append('active register lacks unique CF ID / Approval / deferral source columns')
+        else:
+            for row in rows:
+                item = _named_cell(header, row, 'cf id')
+                source = _named_cell(header, row, 'approval / deferral source')
+                if re.fullmatch(r'(?i)none(?:[ \t]*(?:[—–(]|-[ \t]).*)?', item) and all(_is_placeholder(cell, or_negative=True) for index, cell in enumerate(row) if index != header.index('cf id')):
+                    continue
+                if len(row) != len(header) or _is_placeholder(item, or_negative=True) or missing_source(source):
+                    problems.append(f'active row {item!r}: APPROVED_CARRY_FORWARD without explicit approval/deferral source')
+    # Preserve the existing explicit disposition-field check, including legacy
+    # bullet records. Rule prose and fenced examples never supply approval.
+    content = _md_content(body)
+    records = list(re.finditer(r'(?im)^ {0,3}(?:[-*+]\s+)?Disposition\s*:\s*`?APPROVED_CARRY_FORWARD`?\s*$', content))
+    for i, match in enumerate(records):
+        following = content[match.end():records[i+1].start() if i+1 < len(records) else len(content)]
+        following = re.split(r'(?m)^#{1,6}\s+', following, maxsplit=1)[0]
+        sources = re.findall(r'(?im)^ {0,3}(?:[-*+]\s+)?Approval\s*/?\s*deferral source\s*:\s*(.*)$', following)
+        if len(sources) != 1 or missing_source(sources[0]):
+            problems.append('APPROVED_CARRY_FORWARD without explicit approval/deferral source')
+    return problems
+
+
+accepted_cf = root / 'system/accepted-state/CARRY_FORWARD.md'
+for problem in _accepted_carry_forward_approval_problems(accepted_cf.read_text(errors='ignore')):
+    fail(f'PROD-L8.31 {problem} in {accepted_cf.relative_to(root)}')
+
+# Keep the existing delivery-specific legacy checks unchanged in I1b.
 # Carry-forward approval-source gate.
-for cf_path in [root / 'system/accepted-state/CARRY_FORWARD.md'] + list((root / 'system/delivery').glob('*/CARRY_FORWARD.md')):
+for cf_path in (root / 'system/delivery').glob('*/CARRY_FORWARD.md'):
     if not cf_path.exists():
         continue
     body = cf_path.read_text(errors='ignore')
@@ -4758,9 +5364,8 @@ delivery_text = ''
 for p in (root / 'system/delivery').rglob('*.md') if (root / 'system/delivery').exists() else []:
     delivery_text += '\n' + p.read_text(errors='ignore')[:120000]
 if re.search(r'(CLOSED|CLOSED_PARTIAL|CLOSED_ACCEPTED|phase accepted|delivery accepted|Delivery result\s*:)', delivery_text, re.I):
-    for phrase in ['Generated-Run Pointer Concordance Gate', 'Generated-run mechanical gate result reflected']:
-        if phrase.lower() not in css_body.lower():
-            fail(f'PROD-L8.31 current-system-state pointer concordance missing {phrase}')
+    # The close gate itself is validated in the owning session ledger.
+    # Its instruction heading is not evidence of pointer concordance.
     if re.search(r'Next recommended (delivery|phase)\s*:\s*(TBD|UNKNOWN|PENDING|NOT_ASSESSED|)$', css_body, re.I | re.M):
         fail('PROD-L8.31 current-system-state retains placeholder next delivery/phase pointer after generated delivery activity')
 
@@ -4803,11 +5408,123 @@ for rel, phrases in l832k_required.items():
         if phrase.lower() not in body.lower():
             fail(f'PROD-L8.32K {rel} missing runtime-boundary phrase: {phrase}')
 
-def _l832k_has_iu_execution_authorized(text):
-    return bool(re.search(r'\bIU_EXECUTION_AUTHORIZED\b[\s\S]{0,300}\b(PASS|YES|AUTHORIZED)\b', text, re.I) or re.search(r'IU execution authorized\s*:\s*(YES|PASS|AUTHORIZED)', text, re.I))
+_RECORDED_PROJECT_EDIT = r'material project-file edits?\s*:\s*(?:YES|STARTED)|project-file diff\s*:\s*(?:YES|PRESENT)'
+_L832K_MATERIAL_EDIT_FIELDS = _RECORDED_PROJECT_EDIT + r'|Files/areas about to be edited\s*:'
 
-def _l832k_has_material_edit_signal(text):
-    return bool(re.search(r'Material Edit Start Record|material project-file edits?\s*:\s*(?:YES|STARTED)|project-file diff\s*:\s*(?:YES|PRESENT)|Files/areas about to be edited\s*:', text, re.I))
+def _l832k_material_edit_started(ledger_text):
+    """Material edits are recorded as started: a material-edit field, or a Material Edit
+    Start Record with any content beyond its reserved not-started status."""
+    return bool(re.search(_L832K_MATERIAL_EDIT_FIELDS, ledger_text, re.I) or _material_start_evidence(ledger_text))
+
+def _l832k_iu_execution_recorded(session_dir):
+    """An IU's own Execution Record says execution began. Only that section is read, so a
+    fenced example or a field elsewhere in the IU file is not a start signal; every status
+    entry in the record counts, so an earlier NOT_STARTED cannot hide a later entry."""
+    for path in _iu_files(session_dir):
+        for record in _md_sections(path.read_text(errors='ignore'), 'Execution Record'):
+            values = _md_fields(record, 'Execution status')
+            for _header, data in _md_tables(record):
+                values.extend(cells[1] for cells in data if len(cells) >= 2 and _md_plain(cells[0]).lower() == 'execution status')
+            if any(re.match(r'(?:IN_PROGRESS|COMPLETED?|FAILED)' + _MD_TOKEN_END, value.strip('`* ')) for value in values):
+                return True
+    return False
+
+
+def _runtime_entry_validation_problem(session_dir, ledger):
+    """Use actual execution-entry results, not a PASS mirror or a planning PASS.
+
+    The named runtime table owns new execution-entry validation evidence. The
+    old scalar form in a prospective/edit record remains readable for legacy
+    active producers that have no applicable table. Keep the existing archive
+    lexical compatibility check only for previously represented scalar evidence.
+    Completion/pre-close results belong to their own mechanical records.
+    """
+    archived = _is_archived_session_dir(session_dir)
+    legacy = re.search(r'Active gate validator result\s*:\s*PASS|Active generated-artifact validation result\s*:\s*PASS', ledger, re.I)
+    # Preserve the old historical verdict; a new table-only archive can also
+    # establish the fact with the same reader used at the active boundary.
+    if archived and legacy:
+        return None
+    state_pass = _session_state_value(session_dir, 'continuation_pass')
+    passes = _iu_pass_register_rows(ledger, session_dir)
+    decisions = [row['number'] for row in passes if _IU_AUTHORIZATION_PASS_TYPE in row['types']]
+    earliest = decisions[0] if len(decisions) == 1 else None
+    first_edit = _material_first_edit_pass(ledger)
+    # Older actual records may identify the pass in the named Continue pass
+    # field rather than the first-edit sentence.
+    if first_edit is None:
+        for record in _md_sections(ledger, 'Material Edit Start Record'):
+            values = _md_fields(record, 'Continue pass') + _md_fields(record, 'Pass')
+            if len(values) == 1 and _md_plain(values[0]).isdecimal():
+                first_edit = int(_md_plain(values[0]))
+                break
+    records = []
+    entry_rows = 0
+    for header, rows in _owner_tables(ledger, 'Runtime Boundary Validation Record'):
+        for cells in rows:
+            boundary = _named_cell(header, cells, 'boundary') or ''
+            # Baseline, planning, review, completion and close are not entry.
+            # The established producer forms name pre-edit, execution or live
+            # integration explicitly. The pass must be in that Boundary cell.
+            if not re.search(r'(?i)\b(?:pre[- ]edit|execution|live integration|material edit)\b', boundary):
+                continue
+            if re.search(r'(?i)\b(?:planning|completion|close|review)\b', boundary) and not re.search(r'(?i)\bpre[- ]edit\b', boundary):
+                continue
+            entry_rows += 1
+            cited = _iu_pass_citations(boundary)
+            if first_edit is not None and cited and cited != {first_edit}:
+                continue
+            records.append((header, cells, cited))
+    if records:
+        header, cells, cited = records[-1]
+        def value(label):
+            return _named_cell(header, cells, label) or ''
+        if (len(cited) != 1 or type(state_pass) is not int or earliest is None
+                or not earliest <= min(cited) <= state_pass
+                or (first_edit is not None and cited != {first_edit})):
+            return 'execution-entry Runtime Boundary Validation Record must identify the applicable authorized Continue pass'
+        verdict = value('active gate validator result')
+        if _leading_status(verdict, ('PASS', 'FAIL', 'BLOCKED', 'NOT_RUN', 'PENDING'), approving='PASS') != ('PASS', None):
+            return f'execution-entry Runtime Boundary Validation Record Active gate validator result is not PASS: {verdict!r} (FACT: Continue pass {min(cited)}; require actual successful gate, never replace the failed result)'
+        mismatches = []
+        for label, expected in (('command file used', '_hirmos/core/commands/continue.md'),
+                                ('iu_execution_authorized present?', 'YES'),
+                                ('material project-file edits before authorization', 'NO')):
+            if value(label) != expected:
+                mismatches.append(f'{label}: actual {value(label)!r}, expected {expected!r}')
+        if _leading_status(value('transition claim allowed?'), ('YES', 'NO', 'NOT_APPLICABLE'), approving='YES') != ('YES', None):
+            mismatches.append(f'transition claim allowed?: actual {value("transition claim allowed?")!r}, expected YES')
+        if _is_placeholder(value('evidence pointer'), or_negative=True):
+            mismatches.append('evidence pointer: missing/placeholder/negative, expected recorded evidence')
+        if mismatches:
+            return ('execution-entry Runtime Boundary Validation Record lacks agreeing command, authorization, transition or evidence '
+                    f'(FACT: Continue pass {min(cited)}; ' + '; '.join(mismatches) + ')')
+        return None
+    if entry_rows:
+        return 'execution-entry Runtime Boundary Validation Record does not identify the applicable authorized Continue pass'
+    if archived:
+        return 'no recorded historical validator PASS or applicable execution-entry table result'
+    # Compatibility for earlier active records: only actual whole-line fields
+    # in the owned prospective/edit/runtime sections, not a global text hit.
+    values = []
+    for title in ('Pre-Material-Edit Ledger Row', 'Material Edit Start Record', 'Runtime Boundary Validation Record'):
+        for body in _md_sections(ledger, title):
+            direct = re.split(r'(?m)^#{1,6}[ \t]+', body, maxsplit=1)[0]
+            for label in ('Active gate validator result', 'Active generated-artifact validation result'):
+                values.extend(_md_fields(direct, label))
+    if values and all(_leading_status(value, ('PASS', 'FAIL', 'BLOCKED', 'NOT_RUN', 'PENDING'), approving='PASS') == ('PASS', None) for value in values):
+        return None
+    # Stage 01's evidenced pre-table record used a scoped result with a
+    # disclosed package-hygiene caveat. Preserve that legacy interpretation
+    # only in its named owner, not as a clean run or a substitute for an
+    # applicable execution-entry table. F09 governs retirement of this form.
+    for body in _md_sections(ledger, 'Active Generated-Artifact Validation Record'):
+        direct = re.split(r'(?m)^#{1,6}[ \t]+', body, maxsplit=1)[0]
+        values = _md_fields(direct, 'Active generated-artifact validation result')
+        if len(values) == 1 and re.match(r'PASS\b', values[0]) and re.search(r'(?i)\bscoped to the generated session artifacts\b', values[0]) and re.search(r'(?i)\bpackage.hygiene\b', direct):
+            return None
+    return 'no applicable owned execution-entry validation PASS'
+
 
 for session_dir in _generated_session_dirs():
     scope_body = (session_dir / 'SESSION_SCOPE.md').read_text(errors='ignore') if (session_dir / 'SESSION_SCOPE.md').exists() else ''
@@ -4816,17 +5533,330 @@ for session_dir in _generated_session_dirs():
     iu_required = _l831_iu_required(combined)
     if not iu_required or re.search(r'LIGHTWEIGHT_NO_IU', combined, re.I):
         continue
-    authorized = _l832k_has_iu_execution_authorized(execution_body)
-    material_signal = _l832k_has_material_edit_signal(execution_body)
+    rel_session = session_dir.relative_to(root)
+    execution_body = _md_content(execution_body)
+    material_signal = (_l832k_material_edit_started(execution_body) or _l832k_iu_execution_recorded(session_dir)
+                       if not _is_archived_session_dir(session_dir)
+                       else re.search(r'Material Edit Start Record|' + _L832K_MATERIAL_EDIT_FIELDS, execution_body, re.I))
     lifecycle_claim = _l831_claims_lifecycle(session_dir, execution_body)
-    if material_signal and not authorized:
-        fail(f'PROD-L8.32K IU-mode material edit before IU_EXECUTION_AUTHORIZED in {session_dir.relative_to(root)}')
-    if lifecycle_claim and not authorized:
-        fail(f'PROD-L8.32K IU-mode lifecycle transition claim before IU_EXECUTION_AUTHORIZED in {session_dir.relative_to(root)}')
-    if (material_signal or lifecycle_claim) and not re.search(r'Active gate validator result\s*:\s*PASS|Active generated-artifact validation result\s*:\s*PASS', execution_body, re.I):
-        fail(f'PROD-L8.32K lifecycle/material transition claim without active gate validator PASS in {session_dir.relative_to(root)}')
+    # Authorization and the claims that require it are read structurally.
+    gate = _iu_execution_gate(session_dir, execution_body)
+    authorized = gate['authorized']
+    findings = []
+    # Once the IU plan is materialized (IU files exist), exactly one readable gate record is
+    # required even while the gate is pending. Before that, and in no-IU sessions, it is not.
+    if gate['structure_problems'] and (_iu_files(session_dir) or gate['claims_approval']):
+        findings.append(f'PROD-L8.32K IU_EXECUTION_AUTHORIZED gate record is missing or malformed in {rel_session}: ' + '; '.join(gate['structure_problems']))
+    if gate['evidence_problems']:
+        findings.append(f'PROD-L8.32K IU_EXECUTION_AUTHORIZED gate record is not valid authorization evidence in {rel_session}: ' + '; '.join(gate['evidence_problems']))
+    if (_l832k_material_edit_started(execution_body) or _l832k_iu_execution_recorded(session_dir)) and not gate['edits_covered']:
+        findings.append(f'PROD-L8.32K IU-mode material edit before IU_EXECUTION_AUTHORIZED in {rel_session}')
+    if (_l832k_completion_stage_claimed(session_dir)
+            or (lifecycle_claim and not _is_archived_session_dir(session_dir))) and not authorized:
+        findings.append(f'PROD-L8.32K IU-mode lifecycle transition claim before IU_EXECUTION_AUTHORIZED in {rel_session}')
+    for finding in findings:
+        _report_session_finding(session_dir, finding, source=session_dir / 'SESSION_LEDGER.md')
+    if material_signal:
+        runtime_problem = _runtime_entry_validation_problem(session_dir, execution_body)
+        if runtime_problem:
+            fail(f'PROD-L8.32K lifecycle/material transition claim without active gate validator PASS in {session_dir.relative_to(root)}: {runtime_problem}; owner {(session_dir / "SESSION_LEDGER.md").relative_to(root)}')
+
+if _session_state_value(root / 'session', 'status') in {'active', 'blocked'}:
+    _session_dir = root / 'session'
+    _ledger_path = _session_dir / 'SESSION_LEDGER.md'
+    _ledger = _md_content(_read_optional_text(_ledger_path))
+    _scope = _md_content(_read_optional_text(_session_dir / 'SESSION_SCOPE.md'))
+    _lightweight = (re.search(r'\bLIGHTWEIGHT_NO_IU\b', _scope + '\n' + _ledger)
+                    or 'NO' in _md_fields(_scope, 'Implementation units required')
+                    or any(_leading_token(value) == 'AUTHORIZED_WITHOUT_IU'
+                           for value in _md_fields(_scope, 'Material project/source edit authorization')))
+    _edit_started = (_material_start_evidence(_ledger) or re.search(
+        _RECORDED_PROJECT_EDIT + r'|material (?:project/source edits?|implementation started)\s*:\s*(?:YES|STARTED)' + _MD_TOKEN_END,
+        _ledger, re.I))
+    _completion = _active_lifecycle_claim(_session_dir, _ledger)
+    _iu_route = (_l833a_ius_required_or_requested(_scope, _ledger)
+                 or 'YES' in _md_fields(_scope, 'IU mode / IU planned') or _iu_files(_session_dir))
+    if _lightweight and not _iu_route and (_edit_started or _completion):
+        _problem = _lightweight_pre_edit_problem(_session_dir, _scope, _ledger)
+        if _problem:
+            _report_session_finding(
+                _session_dir,
+                f'{_ledger_path.relative_to(root)} {_PRE_EDIT_GATE} (engineering review required): {_problem}',
+                source=_ledger_path,
+            )
 
 print('PASS: HIRMOS PROD-L8.32K runtime boundary and validator invocation fixture hardening static/runtime check')
+
+
+# Unresolved-register close-time concordance (session-level register).
+#
+# At active pre-close validation, each item's current status in the Inventory
+# Summary and in its detail block must agree with its latest status-bearing
+# disposition in the append-only Disposition History, the ledger's close-time
+# candidate review must not contradict the register, and the Register Controls
+# summary must agree with the inventory and the history. Nothing new is recorded:
+# the check maps the existing close-time dispositions onto the existing
+# current-status vocabulary (documented in core/protocol/UNRESOLVED_ITEMS.md).
+# An archived register is checked the same way and is never rewritten.
+def _unresolved_register_problems(register_text, ledger_text, scope_text, final) -> list:
+    inventory, details, latest, history_items, controls, problems = _unresolved_records(register_text)
+
+    if final:
+        for section, required in (
+            ('Inventory Summary', {'item id', 'classification', 'current status'}),
+            ('Disposition History', {'seq', 'item id', 'disposition'}),
+        ):
+            if not any(all(header.count(name) == 1 for name in required) for header, _ in _owner_tables(register_text, section)):
+                problems.append(f'{section} lacks a readable table with {", ".join(sorted(required))} columns')
+        # These earlier counts establish a lower bound on the cumulative inventory.
+        # They are not claims about which items remain open at close.
+        for section in _md_sections(scope_text, 'Unresolved Items Control'):
+            for label in ('Gated unresolved items', 'Non-gating assumptions/items', 'Technical-review items', 'Resolved items this session'):
+                for value in _md_fields(section, label):
+                    count = re.match(r'(\d+)\b', value)
+                    if count and int(count[1]) > len(inventory):
+                        problems.append(f'SESSION_SCOPE.md {label} records {count[1]} items but inventory has {len(inventory)}')
+                    for ids in re.findall(r'\(([^()]*)\)', value):
+                        for missing in _unresolved_item_refs(ids, inventory)[1]:
+                            problems.append(f'SESSION_SCOPE.md {label} names {missing}, which has no Inventory Summary row')
+        for header, rows in _owner_tables(ledger_text, 'Unresolved Register Direct Review Log'):
+            for row in rows:
+                for label in ('gated count', 'non-gating count', 'technical-review count'):
+                    count = re.match(r'(\d+)\b', _named_cell(header, row, label) or '')
+                    if count and int(count[1]) > len(inventory):
+                        problems.append(f'ledger direct review {label} records {count[1]} items but inventory has {len(inventory)}')
+
+    for item_id, row in inventory.items():
+        detail = details.get(item_id)
+        disposition = latest.get(item_id)
+        if final and item_id not in history_items:
+            problems.append(f'item {item_id}: no Disposition History entry at final close')
+        if final and row['classification'] not in ('GATED', 'NON_GATING', 'TECHNICAL_REVIEW', 'RESOLVED', 'DUPLICATE', 'NOT_APPLICABLE'):
+            problems.append(f'item {item_id}: Inventory Summary lacks a readable classification')
+        if row['status_problem']:
+            problems.append(f'item {item_id}: Inventory Summary row {row["status_problem"]}')
+        if detail is None:
+            if row['status'] != 'NOT_APPLICABLE' and row['classification'] != 'NOT_APPLICABLE':
+                problems.append(f'item {item_id}: material item has no detail block')
+        elif detail['status_problem']:
+            problems.append(f'item {item_id}: detail block {detail["status_problem"]}')
+        expected = disposition['status'] if disposition else None
+        observed = [('Inventory Summary', row['status'])] + ([('detail block', detail['status'])] if detail else [])
+        statuses = {status for _where, status in observed if status}
+        contradiction = False
+        if expected is not None:
+            stale = [f'{where} says {status}' for where, status in observed if status is not None and status != expected]
+            if stale:
+                contradiction = True
+                problems.append(
+                    f'item {item_id}: latest disposition Seq {disposition["seq"]} {disposition["token"]} means current status {expected}, but '
+                    + ' and '.join(stale)
+                )
+        elif len(statuses) > 1:
+            contradiction = True
+            problems.append(f'item {item_id}: Inventory Summary says {row["status"]} but detail block says {detail["status"]}')
+        if contradiction:
+            continue
+        if 'RESOLVED' in statuses and not disposition:
+            problems.append(f'item {item_id}: RESOLVED without a resolution entry in Disposition History')
+        if 'CARRIED' in statuses or expected == 'CARRIED':
+            if not disposition or disposition['token'] != 'APPROVED_CARRY_FORWARD':
+                problems.append(f'item {item_id}: carry-forward claimed at close without an APPROVED_CARRY_FORWARD disposition')
+            elif _is_placeholder(disposition['source'], or_negative=True):
+                problems.append(f'item {item_id}: APPROVED_CARRY_FORWARD at Seq {disposition["seq"]} has no approval/deferral source')
+    for item_id in details:
+        if item_id not in inventory:
+            problems.append(f'item {item_id}: detail block has no Inventory Summary row')
+
+    # The ledger's close-time candidate review must not contradict the register for an item it
+    # names. A candidate that names no register item is a legitimate ledger-only candidate.
+    reviews = _md_sections(ledger_text, 'Close-Time Carry-Forward Candidate Review')
+    if final and not reviews:
+        problems.append('missing ledger Close-Time Carry-Forward Candidate Review table')
+    for section in reviews:
+        tables = _md_tables(re.split(r'(?m)^#{1,6}[ \t]+', section, maxsplit=1)[0])
+        if not tables:
+            problems.append('ledger Close-Time Carry-Forward Candidate Review requires named Candidate and Disposition columns')
+        for header, data in tables:
+            if header.count('candidate') != 1 or header.count('disposition') != 1:
+                problems.append('ledger Close-Time Carry-Forward Candidate Review requires named Candidate and Disposition columns')
+                continue
+            candidate_col, disposition_col = header.index('candidate'), header.index('disposition')
+            approval_col = next((i for i, name in enumerate(header) if name.startswith('user approval')), None)
+            for cells in data:
+                if len(cells) <= max(candidate_col, disposition_col) or _is_placeholder(cells[candidate_col]):
+                    problems.append('ledger Close-Time Carry-Forward Candidate Review row lacks a Candidate or Disposition')
+                    continue
+                token = _leading_token(cells[disposition_col])
+                if token not in _UNRESOLVED_CLOSE_DISPOSITION_STATUS:
+                    continue
+                ledger_status = _UNRESOLVED_CLOSE_DISPOSITION_STATUS[token]
+                candidate = _md_plain(cells[candidate_col]).replace('`', ' ')
+                matched = _unresolved_known_ids_in(candidate, inventory)
+                pointer = _named_cell(header, cells, 'evidence pointer') or ''
+                if not matched and re.search(r'(?i)\b(?:register|unresolved-items\.md)\s+(?:seq|disposition)\b', pointer):
+                    problems.append(f'ledger candidate {candidate!r} points to register history but has no Inventory Summary item')
+                for item_id in matched:
+                    register = latest.get(item_id)
+                    register_status = register['status'] if register else inventory[item_id]['status']
+                    if not register or (register['token'] != token and register_status == ledger_status):
+                        problems.append(f'item {item_id}: ledger disposition {token} lacks a matching Disposition History entry'
+                                        + (f' (latest {register["token"]})' if register else ''))
+                    if register_status and register_status != ledger_status:
+                        basis = f'latest disposition Seq {register["seq"]} {register["token"]}' if register else 'Inventory Summary'
+                        problems.append(
+                            f'item {item_id}: the ledger Close-Time Carry-Forward Candidate Review records {token} ({ledger_status}) '
+                            f'but the register {basis} means {register_status}'
+                        )
+                if token == 'APPROVED_CARRY_FORWARD' and (
+                    approval_col is None or len(cells) <= approval_col or _is_placeholder(cells[approval_col], or_negative=True)
+                ):
+                    problems.append(
+                        f'ledger Close-Time Carry-Forward Candidate Review: APPROVED_CARRY_FORWARD for '
+                        f'{_md_plain(cells[candidate_col])[:40]!r} has no user approval for deferral'
+                    )
+
+    for control, classification in _UNRESOLVED_COUNT_CONTROLS.items():
+        value = re.match(r'(\d+)\b[ \t]*(open\b)?', controls.get(control, ''), re.I)
+        if not value:
+            if final:
+                problems.append(f'Register Controls "{control}" requires a recorded count at final close')
+            continue
+        stated = int(value.group(1))
+        open_items = sorted(i for i, row in inventory.items() if row['classification'] == classification and row['status'] in ('OPEN', 'BLOCKED'))
+        if final and stated > len(inventory):
+            problems.append(f'Register Controls "{control}" states {stated} but inventory has only {len(inventory)} items')
+        elif stated < len(open_items) or (value.group(2) and stated != len(open_items)):
+            problems.append(
+                f'Register Controls "{control}" states {controls[control][:40]!r} but the Inventory Summary has '
+                f'{len(open_items)} {classification} item(s) with current status OPEN or BLOCKED ({", ".join(open_items) or "none"})'
+            )
+    resolved_control = 'resolved item count this session'
+    stated_resolved = re.match(r'(\d+)\b', controls.get(resolved_control, ''))
+    resolved_items = sorted(item_id for item_id, disposition in latest.items() if disposition['status'] == 'RESOLVED')
+    if final:
+        if not stated_resolved:
+            problems.append(f'Register Controls "{resolved_control}" requires a recorded count at final close')
+        for label, permitted in (
+            ('blocking status', ('BLOCKED', 'NOT_BLOCKED')),
+            ('last direct review result', ('CLEAR', 'BLOCKED', 'PARTIAL', 'NOT_REVIEWED')),
+            ('direct review required before every lifecycle boundary', ('YES', 'NO')),
+        ):
+            if not _leading_status(controls.get(label, ''), permitted)[0]:
+                problems.append(f'Register Controls requires a readable {label} at final close')
+        if _is_placeholder(controls.get('last direct review boundary', ''), or_negative=True):
+            problems.append('Register Controls requires a recorded last direct review boundary at final close')
+    if stated_resolved and int(stated_resolved.group(1)) != len(resolved_items):
+        problems.append(
+            f'Register Controls "{resolved_control}" states {controls[resolved_control][:40]!r} but Disposition History '
+            f'records {len(resolved_items)} item(s) resolved this session ({", ".join(resolved_items) or "none"})'
+        )
+    blocked_items = sorted(i for i, row in inventory.items() if row['status'] == 'BLOCKED')
+    if blocked_items and re.match(r'NOT[_ ]BLOCKED\b', controls.get('blocking status', '')):
+        problems.append(f'Register Controls blocking status is NOT_BLOCKED but item(s) {", ".join(blocked_items)} are BLOCKED')
+    return problems
+
+
+def _unresolved_close_stage(scope_text, register_text, ledger_text, *, active_state=None):
+    """Actual close evidence, not a historical status-bearing token alone."""
+    if _recorded_final_close(scope_text, ledger_text):
+        return 'final'
+    # A historical candidate review or register token alone cannot activate
+    # close rules during a later implementation pass. The current direct
+    # review identifies the close boundary as well.
+    _, _, _, _, controls, _ = _unresolved_records(register_text)
+    boundary = controls.get('last direct review boundary', '')
+    if re.search(r'(?i)\b(?:close(?:[- ]time)?|pre[- ]archive)\b', boundary):
+        for header, data in _owner_tables(ledger_text, 'Close-Time Carry-Forward Candidate Review'):
+            if any(_leading_token(_named_cell(header, cells, 'disposition') or '') in _UNRESOLVED_CLOSE_DISPOSITION_STATUS for cells in data):
+                return 'triage'
+        # A stale register-only close label and historical disposition must
+        # not bypass an actual implementation boundary. For active sessions
+        # the register-only route requires a close-eligible machine boundary
+        # and the independent current direct-review record.
+        allow_register_only = active_state is None
+        if active_state is not None and active_state.get('lifecycle_stage') in ('implementation_complete', 'close_ready'):
+            rows = [(_named_cell(header, cells, 'boundary') or '') for header, data in _owner_tables(ledger_text, 'Unresolved Register Direct Review Log') for cells in data]
+            if rows and re.search(r'(?i)\b(?:close(?:[- ]time)?|pre[- ]archive)\b', rows[-1]):
+                pass_ids = _iu_pass_citations(boundary) | _iu_pass_citations(rows[-1])
+                allow_register_only = pass_ids == {active_state.get('continuation_pass')} or not pass_ids and active_state.get('continuation_pass') == 0
+        if allow_register_only:
+            for header, data in _owner_tables(register_text, 'Disposition History'):
+                if any(_leading_token(_named_cell(header, cells, 'disposition') or '') in _UNRESOLVED_CLOSE_DISPOSITION_STATUS for cells in data):
+                    return 'triage'
+    return None
+
+
+for session_dir in _generated_session_dirs():
+    register_path = session_dir / 'unresolved-items.md'
+    if not register_path.exists() and any(_session_state_value(session_dir, 'session_focus', name) == 'delivery_baseline'
+                                          for name in ('SESSION_STATE.json', 'PRE_CLOSE_SESSION_STATE.json')):
+        continue
+    register_body = register_path.read_text(errors='ignore') if register_path.exists() else ''
+    ledger_path = session_dir / 'SESSION_LEDGER.md'
+    ledger_body = ledger_path.read_text(errors='ignore') if ledger_path.exists() else ''
+    archived = _is_archived_session_dir(session_dir)
+    scope_path = session_dir / 'SESSION_SCOPE.md'
+    scope_body = scope_path.read_text(errors='ignore') if scope_path.exists() else ''
+    state_path = session_dir / 'SESSION_STATE.json'
+    state = json.loads(state_path.read_text()) if not archived and state_path.is_file() else None
+    stage = _unresolved_close_stage(scope_body, register_body, ledger_body, active_state=state)
+    if not archived and register_path.exists():
+        state = state or {}
+        # During actual close triage the existing close checker owns current
+        # concordance; an accepted close must additionally not claim success
+        # over an open gated obligation. Do not infer a clean close from this
+        # limited check (I3b owns full obligation transfer and coverage).
+        if not stage:
+            for problem in _unresolved_boundary_problems(register_body, ledger_body, scope_body, state):
+                fail(f'unresolved-items active boundary: {problem} in {register_path.relative_to(root)}')
+        elif stage == 'final' and state.get('status') == 'active' and (any(
+                _leading_status(value, ('ACCEPTED', 'PARTIAL', 'BLOCKED', 'FAILED', 'PENDING'))[0] == 'ACCEPTED'
+                for sec in _md_sections(scope_body, 'Close verdict') for value in _md_fields(sec, 'Verdict')) or any(
+                _leading_token(value) == 'CLOSED_ACCEPTED' for value in _md_fields(_md_content(ledger_body), 'Close result'))):
+            inventory, _, _, _, _, _ = _unresolved_records(register_body, active=True)
+            for item_id, item in inventory.items():
+                if item['classification'] == 'GATED' and item['status'] in ('OPEN', 'BLOCKED', 'CARRIED'):
+                    fail(f'unresolved-items active boundary: item {item_id}: unresolved GATED obligation prevents accepted close in {register_path.relative_to(root)}')
+    if not stage and not (archived and register_path.exists()):
+        continue
+    final = archived or stage == 'final'
+    # Validate prospective close and recorded final archives for producer,
+    # disclosure and disposition coverage. Preserve immutable history and use
+    # the existing explicit non-normal-close finding disposition.
+    if register_path.is_file() and (archived or state and state.get('status') == 'active'):
+        current = state or {'lifecycle_stage': 'close_ready'}
+        accepted_close = any(_leading_status(value, ('ACCEPTED','PARTIAL','BLOCKED','FAILED','PENDING'))[0] == 'ACCEPTED'
+            for sec in _md_sections(scope_body, 'Close verdict') for value in _md_fields(sec, 'Verdict')) or any(
+                _leading_token(value) == 'CLOSED_ACCEPTED' for value in _md_fields(_md_content(ledger_body), 'Close result'))
+        if final and accepted_close:
+            inventory, _, _, _, _, _ = _unresolved_records(register_body, active=True)
+            for item_id, item in inventory.items():
+                if item['classification'] == 'GATED' and item['status'] in ('OPEN','BLOCKED','CARRIED'):
+                    _report_session_finding(session_dir, f'unresolved-items I3b: item {item_id}: unresolved GATED obligation prevents accepted close', source=register_path)
+        coverage = (_unresolved_coverage_problems(register_body, ledger_body, scope_body, current, final=final)
+                    if not archived or _recorded_final_close(scope_body, ledger_body) else [])
+        for problem in coverage:
+            if archived:
+                _report_session_finding(session_dir, f'unresolved-items obligation coverage: {problem}', source=register_path)
+            else:
+                fail(f'unresolved-items obligation coverage: {problem} in {register_path.relative_to(root)}')
+        if final:
+            sid = session_dir.name if archived else current.get('session_id')
+            for problem in _unresolved_transfer_problems(register_body, accepted_cf.read_text(errors='ignore'), sid, ledger_text=ledger_body, archived=archived):
+                _report_session_finding(session_dir, f'unresolved-items durable transfer: {problem} in {register_path.relative_to(root)}', source=register_path)
+    register_problems = _unresolved_register_problems(register_body, ledger_body, scope_body, final)
+    if archived and register_problems:
+        # One line per archive, carrying the register identity; the active register gets one FAIL per problem.
+        register_problems = [f'{len(register_problems)} discrepancy(ies): ' + ' | '.join(register_problems)]
+    for problem in register_problems:
+        _report_session_finding(
+            session_dir,
+            f'unresolved-items close concordance: {problem} in {register_path.relative_to(root)}',
+            source=register_path,
+        )
+
+print('PASS: HIRMOS unresolved-items close-time concordance runtime check')
 
 
 # PROD-L8.32L just-in-time artifact creation and derived pointer indexes
@@ -4836,12 +5866,11 @@ _l832l_required = {
     'core/commands/continue.md': ['PROD-L8.32L Just-in-Time Artifact Creation', 'source artifacts win', 'fail closed'],
     'core/commands/close.md': ['PROD-L8.32L Just-in-Time Artifact Creation', 'archive manifests', 'stale pointer row'],
     'core/commands/status.md': ['PROD-L8.32L Just-in-Time Artifact Creation', 'derived navigation caches', 'source artifacts win'],
-    'core/templates/session/SESSION_STATE.json': ['_derived_command_state', '_jit_artifact_creation_notice'],
+    'core/templates/session/SESSION_STATE.json': ['_jit_artifact_creation_notice'],
     'core/templates/session/SESSION_LEDGER.md': ['PROD-L8.32L Artifact Instantiation Boundary', 'Created now?', 'absent-valid'],
     'core/templates/session/SESSION_SCOPE.md': ['PROD-L8.32L Optional Artifact Applicability Rule', 'not created because not applicable', 'expected future path'],
     'core/templates/session/EVIDENCE.md': ['PROD-L8.32L Evidence JIT Creation Rule', 'Do not create this artifact by default', 'claim reconciliation'],
     'core/templates/system/CURRENT_SYSTEM_STATE.md': ['PROD-L8.32L Derived Pointer Index Contract', 'navigation caches', 'source artifacts win'],
-    'system/accepted-state/CURRENT_SYSTEM_STATE.md': ['PROD-L8.32L Derived Pointer Index Contract', 'navigation caches', 'stale pointer rows block continuation'],
     'core/templates/system/delivery/DELIVERY_PLAN.md': ['PROD-L8.32L Derived Delivery Index Contract', 'filesystem paths', 'source artifact wins'],
     'core/templates/system/delivery/DELIVERY_SCOPE.md': ['PROD-L8.32L Just-in-Time Delivery Artifact Rule', 'do not instantiate future phase files', 'not authority until the files are created'],
     'core/templates/system/delivery/phases/PHASE.md': ['PROD-L8.32L Derived Phase Progress Index Contract', 'derived navigation cache', 'STALE'],
@@ -4862,6 +5891,468 @@ for _rel, _phrases in _l832l_required.items():
         if _phrase.lower() not in _body.lower():
             fail(f'PROD-L8.32L {_rel} missing JIT/derived pointer phrase: {_phrase}')
 
+# I1c: validate actual mutable navigation at the idle boundary. Do not judge
+# archived engineering evidence under a new grammar or change any archive.
+def _navigation_table(css, title, columns, problem, *, aliases=None):
+    sections = _md_sections(css, title)
+    # As with the owning carry-forward table, tolerate blank lines between
+    # rows, but never borrow a row from prose, examples or another section.
+    own = re.split(r'(?m)^#{1,6}[ \t]+', sections[0], maxsplit=1)[0] if len(sections) == 1 else ''
+    own = re.sub(r'(?m)^(\|[^\n]*\|)[ \t]*\n(?:[ \t]*\n)+(?=\|)', r'\1\n', own)
+    matches = [([ (aliases or {}).get(c, c) for c in h], r) for h, r in _md_tables(own)]
+    matches = [(h, r) for h, r in matches if set(columns) <= set(h)]
+    if len(sections) != 1 or len(matches) != 1:
+        problem(f'{title} requires one owning table with {", ".join(columns)} columns')
+        return []
+    header, rows = matches[0]
+    if any(header.count(c) != 1 for c in columns):
+        problem(f'{title} has ambiguous columns')
+        return []
+    result = []
+    for row in rows:
+        if len(row) != len(header):
+            problem(f'{title} has an unreadable row')
+            continue
+        result.append(dict(zip(header, row)))
+    return result
+
+def _navigation_fields(rows, owner, problem):
+    result = {}
+    for row in rows:
+        key = _md_plain(row['field']).casefold()
+        if key in result:
+            problem(f'{owner}: duplicate {key} row')
+        result[key] = row['value'].strip()
+    return result
+
+
+def _navigation_local_paths(raw):
+    # Read only explicit HIRMOS-rooted paths in owning path/value cells.
+    # External evidence and descriptive source references are not paths
+    # that this local checker can verify. Anchors do not identify a file.
+    return [m.rstrip('.,;:)').split('#', 1)[0].rstrip('/') for m in re.findall(r'_hirmos/[^`\s,;<>|\]"\)]+', raw)]
+
+
+def _idle_navigation_problems(project_root, state, css):
+    if state.get('status') != 'idle':
+        return []
+    problems = []
+    prefix = 'idle navigation FACT: '
+    def problem(message):
+        problems.append(prefix + message)
+
+    def table(title, columns, *, aliases=None):
+        return _navigation_table(css, title, columns, problem, aliases=aliases)
+
+    def fields(rows, owner):
+        return _navigation_fields(rows, owner, problem)
+
+    def value(mapping, key, owner, required=False):
+        if required and key not in mapping:
+            problem(f'{owner}: missing {key} row')
+        return mapping.get(key, '')
+
+    head = fields(table('Current State Header', ('field', 'value')), 'Current State Header')
+    gov = fields(table('Current Governance Context', ('field', 'value')), 'Current Governance Context')
+    close = fields(table('Latest Accepted Close', ('field', 'value')), 'Latest Accepted Close')
+    history = table('Work History Ledger', ('work id', 'status', 'authority', 'source artifacts'))
+    index = table('Source Artifact Index', ('source path',), aliases={'source artifact': 'source path'})
+    manifests = {p.parent.name: p for p in sorted((project_root / 'system/history/sessions').glob('*/ARCHIVE_MANIFEST.md')) if p.is_file()}
+    real_history = [r for r in history if _md_plain(r['work id']).casefold() not in ('', 'none', 'n/a', 'not_applicable', '-', '—')]
+    # An actual never-used legacy seed has blank history, version zero and the
+    # original choice lists. Those lists are not valid current values after work.
+    fresh = not manifests and not real_history and _md_plain(head.get('state version', '')) == '0'
+    def absent(raw):
+        raw = _md_plain(raw)
+        return '_hirmos/' not in raw and bool(re.fullmatch(r'(?i)(?:|none|n/?a|not[_ ]applicable|[-—–])(?:\s*\([^\n]*\))?', raw))
+
+    def check_path(path, label):
+        rel = Path(path.removeprefix('_hirmos/'))
+        if rel.is_absolute() or '..' in rel.parts:
+            problem(f'{label}: unsafe HIRMOS path {path}')
+            return False
+        target = project_root / rel
+        try:
+            present = target.resolve().is_relative_to(project_root.resolve()) and target.exists()
+        except (OSError, RuntimeError):
+            present = False
+        if not present:
+            problem(f'{label}: missing or out-of-root HIRMOS path {path}')
+            return False
+        return True
+
+    def pointer(raw, label, pattern, *, legacy=None, required=False):
+        if absent(raw) or (fresh and legacy is not None and _md_plain(raw).replace('`', '') == legacy):
+            if required:
+                problem(f'{label}: required pointer is unset')
+            return None
+        plain = _md_plain(raw).rstrip('/')
+        if not re.fullmatch(pattern, plain):
+            problem(f'{label}: not a single applicable pointer: {raw!r}')
+            return None
+        check_path(plain, label)
+        return plain
+
+    for key, old in (('active session scope', 'none / _hirmos/session/SESSION_SCOPE.md'),
+                     ('session unresolved register', 'none / _hirmos/session/unresolved-items.md')):
+        raw = value(gov, key, 'Current Governance Context', required=True)
+        if not absent(raw) and not (fresh and _md_plain(raw).replace('`', '') == old):
+            problem(f'Current Governance Context: {key} must be none while session is idle')
+    command = value(gov, 'next governed command', 'Current Governance Context', required=True)
+    old_commands = 'hirmos start / hirmos status / hirmos continue / hirmos close / none'
+    if not (fresh and command.replace('`', '') == old_commands):
+        match = re.match(r'^`?(hirmos (?:start|status|continue|close))`?(?:$|\s+)', command)
+        mentioned = re.findall(r'\bhirmos (?:start|status|continue|close)\b', command)
+        if not match or len(mentioned) != 1 or match[1] not in state.get('allowed_next_commands', []):
+            problem(f'Current Governance Context: next governed command {command!r} is not a single legal idle command')
+
+    # An idle *session* is not necessarily an inactive delivery. Check concrete
+    # delivery paths without requiring their absence or inventing a delivery.
+    delivery_path = r'_hirmos/system/delivery/[^/\s`]+/DELIVERY_SCOPE\.md'
+    for key, pattern, old in (
+        ('delivery roadmap', r'_hirmos/system/delivery/DELIVERY_PLAN\.md', 'none / _hirmos/system/delivery/DELIVERY_PLAN.md'),
+        ('active delivery scope', delivery_path, 'none / _hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md'),
+        ('next recommended delivery scope', delivery_path, 'none / _hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md'),
+        ('active phase', r'_hirmos/system/delivery/[^/\s`]+/phases/PHASE-[^/\s`]+\.md', 'none / _hirmos/system/delivery/<delivery-id>/phases/PHASE-xx.md'),
+        ('delivery unresolved register', r'_hirmos/system/delivery/[^/\s`]+/unresolved-items\.md', 'none / _hirmos/system/delivery/<delivery-id>/unresolved-items.md'),
+    ):
+        pointer(gov.get(key, ''), f'Current Governance Context: {key}', pattern, legacy=old)
+    active_scope = _md_plain(gov.get('active delivery scope', ''))
+    active_id = _md_plain(gov.get('active delivery id', ''))
+    if re.fullmatch(delivery_path, active_scope) and not absent(active_id) and active_id != active_scope.split('/')[-2]:
+        problem('Current Governance Context: active delivery ID disagrees with active delivery scope')
+    phase = _md_plain(gov.get('active phase', ''))
+    if re.fullmatch(delivery_path, active_scope) and phase.startswith('_hirmos/system/delivery/') and not phase.startswith(active_scope.rsplit('/', 1)[0] + '/phases/'):
+        problem('Current Governance Context: active phase belongs to a different delivery')
+
+    path_by_row = []
+    for row in real_history:
+        paths = _navigation_local_paths(row['authority']) + _navigation_local_paths(row['source artifacts'])
+        for path in paths:
+            if path.startswith(('_hirmos/system/', '_hirmos/session/')):
+                check_path(path, f'Work History Ledger {row["work id"]}')
+        path_by_row.append((row, set(paths)))
+    index_paths = set()
+    for row in index:
+        # The older template uses a catalogue of potential artifacts. NONE
+        # means an inactive row, not a live pointer. Only its exact unused
+        # choice-list forms are tolerated on an initial project.
+        legacy_status = _md_plain(row.get('current pointer status', ''))
+        if legacy_status == 'NONE' or (fresh and legacy_status in ('ACTIVE / ACCEPTED / NONE', 'LATEST / HISTORICAL / NONE', 'ACTIVE / NONE / BLOCKED')):
+            continue
+        for path in _navigation_local_paths(row['source path']):
+            if path.startswith(('_hirmos/system/', '_hirmos/session/')):
+                check_path(path, 'Source Artifact Index')
+            index_paths.add(path)
+
+    archive_root = '_hirmos/system/history/sessions/'
+    def archive_ref(path, sid):
+        base = archive_root + sid
+        return path == base or path.startswith(base + '/')
+    eligible = {}
+    archive_identities = {}
+    for sid, manifest in manifests.items():
+        body = manifest.read_text(errors='ignore')
+        def archive_field(section, key):
+            values = [_named_cell(h, cells, 'value') for h, rows in _owner_tables(body, section) for cells in rows
+                      if (_named_cell(h, cells, 'field') or '').casefold() == key.casefold()]
+            return values[0] if len(values) == 1 else None
+        archive_identities[sid] = archive_field('Archive Identity', 'Session ID')
+        verdict = archive_field('Final Archive Verdict', 'Archive manifest verdict')
+        eligibility = archive_field('Final Archive Verdict', 'Latest archive pointer eligible for CURRENT_SYSTEM_STATE.md')
+        legacy_prose = False
+        if verdict is None:
+            # Observed older prose form: first line of the owning verdict
+            # section starts with the exact disposition, not a word elsewhere.
+            sections = _md_sections(body, 'Final Archive Verdict')
+            match = re.match(r'\s*(ACCEPTED|PARTIAL|BLOCKED|ABORT_HISTORY_ONLY|REJECTED)\.', sections[0]) if len(sections) == 1 else None
+            verdict = match[1] if match else None
+            legacy_prose = bool(match)
+        applied = [_named_cell(h, cells, 'applied to accepted state?') for h, rows in _owner_tables(body, 'Accepted-State Application') for cells in rows
+                   if (_named_cell(h, cells, 'outcome class') or '').casefold() == 'accepted outcomes']
+        if ((verdict == 'ACCEPTED' and (eligibility == 'YES' or (legacy_prose and eligibility is None)) and applied != ['NO'])
+                or (verdict == 'PARTIAL' and eligibility == 'YES' and applied == ['YES'])):
+            eligible[sid] = archive_field('Archive Identity', 'Archive timestamp UTC') or archive_field('Archive Identity', 'Archive date')
+        matching = [(r, paths) for r, paths in path_by_row if _md_plain(r['work id']) == sid or any(archive_ref(p, sid) for p in paths)]
+        if not matching:
+            problem(f'Work History Ledger: missing outcome for archive {sid}')
+        refs = index_paths | {p for _, paths in matching for p in paths}
+        if not any(archive_ref(p, sid) for p in refs):
+            problem(f'Work History Ledger / Source Artifact Index: archive {sid} has no source reference')
+        for row, _ in matching:
+            status = _md_plain(row['status']).upper().replace(' ', '_').replace('-', '_')
+            if status in ('ACCEPTED', 'CLOSED_ACCEPTED') and verdict in ('PARTIAL', 'BLOCKED', 'ABORT_HISTORY_ONLY', 'REJECTED'):
+                problem(f'Work History Ledger: {sid} claims full acceptance but archive verdict is {verdict}')
+        # Do not require every optional archived payload to have an index row;
+        # a session's actual scope is its material source authority.
+        scope = archive_root + sid + '/SESSION_SCOPE.md'
+        if sid in eligible and (manifest.parent / 'SESSION_SCOPE.md').is_file() and scope not in refs:
+            problem(f'Work History Ledger / Source Artifact Index: accepted archive {sid} has no session scope reference')
+
+    archive_pattern = r'_hirmos/system/history/sessions/[^/\s`]+'
+    latest_path = pointer(value(close, 'archive path', 'Latest Accepted Close', True), 'Latest Accepted Close: archive path', archive_pattern, required=bool(eligible))
+    gov_path = pointer(value(gov, 'last accepted session/archive', 'Current Governance Context', True), 'Current Governance Context: last accepted session/archive', archive_pattern, legacy='none / <archive path>', required=bool(eligible))
+    head_path = pointer(value(head, 'last accepted close archive', 'Current State Header', True), 'Current State Header: last accepted close archive', archive_pattern, required=bool(eligible))
+    latest_manifest = pointer(value(close, 'archive manifest', 'Latest Accepted Close', True), 'Latest Accepted Close: archive manifest', archive_pattern + '/ARCHIVE_MANIFEST\\.md', required=bool(eligible))
+    sid = _md_plain(value(close, 'session id', 'Latest Accepted Close', True))
+    if latest_path:
+        expected_id = latest_path.rsplit('/', 1)[-1]
+        if sid != expected_id or head_path != latest_path or gov_path != latest_path or latest_manifest != latest_path + '/ARCHIVE_MANIFEST.md':
+            problem('Latest Accepted Close: session identity and archive pointers disagree with Current State Header / Current Governance Context')
+        if absent(head.get('state version', '')) or _md_plain(head.get('state version', '')) == '0' or absent(close.get('accepted outcomes summary', '')):
+            problem('Latest Accepted Close: accepted archive requires a populated accepted-state version and outcome summary')
+        current_version = _md_plain(head.get('state version', ''))
+        close_version = _md_plain(close.get('current system state version', ''))
+        if current_version.isdecimal() and close_version.isdecimal() and (int(close_version) < 1 or int(close_version) > int(current_version)):
+            problem('Latest Accepted Close: accepted version contradicts current state version')
+        if archive_identities.get(expected_id) and archive_identities[expected_id] != expected_id:
+            problem('Latest Accepted Close: archive manifest session identity disagrees with its referenced directory')
+        if expected_id not in eligible:
+            problem(f'Latest Accepted Close: archive {expected_id} has no established eligible accepted outcome')
+        else:
+            # Only compare dates at their actual precision; no lexical ordering
+            # of session IDs or guessed order for same-day date-only archives.
+            def later(a, b):
+                if not a or not b:
+                    return False
+                try:
+                    da, db = datetime.fromisoformat(a.replace('Z', '+00:00')), datetime.fromisoformat(b.replace('Z', '+00:00'))
+                    if len(a) == 10 or len(b) == 10 or (da.tzinfo is None) != (db.tzinfo is None):
+                        return da.date() > db.date()
+                    return da > db
+                except ValueError:
+                    return False
+            for other, date in eligible.items():
+                if other != expected_id and later(date, eligible[expected_id]):
+                    problem(f'Latest Accepted Close: {other} is demonstrably newer than {expected_id}')
+    elif head_path or gov_path or latest_manifest or not absent(sid):
+        problem('Latest Accepted Close: populated accepted identity without a corresponding archive path')
+    return problems
+
+
+
+
+def _active_delivery_baseline_navigation_problems(project_root, state, css, ledger):
+    if state.get('status') != 'active' or state.get('session_focus') != 'delivery_baseline':
+        return []
+    paths, path_problem = _delivery_scope_candidates(state, '', True)
+    # Parent-register validation owns malformed/missing selection. Reuse its
+    # readiness interpretation here; do not turn incomplete drafts into pauses.
+    if path_problem or len(paths) != 1:
+        return []
+    scope_path = next(iter(paths))
+    match = re.fullmatch(r'_hirmos/system/delivery/([A-Za-z0-9][A-Za-z0-9._-]*)/DELIVERY_SCOPE\.md', scope_path)
+    if not match:
+        return []
+    scope = project_root / scope_path.removeprefix('_hirmos/')
+    if not scope.is_file() or not _delivery_baseline_ready(state, ledger, scope.read_text(errors='ignore')):
+        return []
+    identity = match[1]
+    plan_path = '_hirmos/system/delivery/DELIVERY_PLAN.md'
+    register_path = scope_path.rsplit('/', 1)[0] + '/unresolved-items.md'
+    problems = []
+    def problem(message):
+        problems.append('active delivery navigation FACT: ' + message)
+    owner = 'Current Governance Context'
+    gov = _navigation_fields(_navigation_table(css, owner, ('field','value'), problem), owner, problem)
+    def value(key):
+        if key not in gov:
+            problem(f'{owner}: missing {key} row')
+        return gov.get(key, '').strip()
+    def absent(raw):
+        return bool(re.fullmatch(r'(?i)(?:none|n/?a|not[_ ]applicable|[-—–])', _md_plain(raw)))
+    def concrete_path(key, expected):
+        raw = value(key)
+        if _md_plain(raw) != expected:
+            problem(f'{owner}: {key} does not identify the selected authority: {expected}')
+            return
+        f = project_root / expected.removeprefix('_hirmos/')
+        if not f.is_file() or f.resolve() != f.absolute():
+            problem(f'{owner}: {key} missing or invalid local file: {expected}')
+    # The machine envelope identifies the candidate, not accepted outcomes.
+    concrete_path('delivery roadmap', plan_path)
+    concrete_path('delivery unresolved register', register_path)
+    concrete_path('next recommended delivery scope', scope_path)
+    def leading_value(raw, expected):
+        return bool(re.fullmatch(r'`?' + re.escape(expected) + r'`?(?:\s+\([^\n]*\))?', raw))
+    def unadopted_note(raw, expected, *, identity_note=False):
+        if absent(raw):
+            return True
+        note = re.fullmatch(r'(?i:none)\s*\(([^\n]*)\)', raw)
+        if not note:
+            return False
+        # Notes may explain the unaccepted state. Explicit identity/path
+        # references within them must not contradict the selected authority.
+        references = re.findall(r'_hirmos/[^`\s,;<>|\]\)]+', note[1])
+        if identity_note:
+            ids = re.findall(r'(?i)\bcandidate\s+`?([A-Za-z0-9][A-Za-z0-9._-]*)`?', note[1])
+            return not references and (not ids or set(ids)=={expected})
+        return not references or references == [expected]
+    if not leading_value(value('next recommended delivery'), identity):
+        problem(f'{owner}: next recommended delivery does not identify selected candidate {identity}')
+    active_id = value('active delivery id')
+    active_scope = value('active delivery scope')
+    # Explicitly not-yet-active candidate notes are an observed valid form.
+    id_is_candidate = leading_value(active_id, identity)
+    scope_is_candidate = _md_plain(active_scope) == scope_path
+    if not (id_is_candidate or unadopted_note(active_id, identity, identity_note=True)):
+        problem(f'{owner}: active delivery ID contradicts selected candidate {identity}')
+    if not (scope_is_candidate or unadopted_note(active_scope, scope_path)):
+        problem(f'{owner}: active delivery scope contradicts selected candidate {identity}')
+    if id_is_candidate != scope_is_candidate:
+        problem(f'{owner}: active delivery identity and scope disagree')
+    for key in ('active phase','active session scope','session unresolved register'):
+        if not absent(value(key)):
+            problem(f'{owner}: {key} must be unset before phase/session adoption')
+    command = value('next governed command')
+    commands = re.findall(r'\bhirmos (?:start|continue|status|close)\b', command)
+    next_command = re.match(r'^`?(hirmos (?:start|continue|status|close))`?(?:$|\s+)', command)
+    if (not next_command or len(commands) != 1 or next_command[1] != state.get('recommended_next_command')
+            or next_command[1] not in state.get('allowed_next_commands', [])):
+        problem(f'{owner}: next governed command disagrees with machine recommendation')
+    # Corroborate the selection with the actual index and the current ledger
+    # authority (when a path is declared there), not arbitrary history/prose.
+    plan = project_root / plan_path.removeprefix('_hirmos/')
+    if plan.is_file():
+        selected = [row for row in _delivery_index_rows(plan.read_text(errors='ignore')) if row[0] == identity]
+        if len(selected) != 1 or selected[0][1] != scope_path:
+            problem('Delivery Index does not bind one selected candidate scope')
+    # Legacy bare active-authority field belongs to the leading record, not
+    # to arbitrary append-only history below it.
+    leading = re.sub(r'(?m)\A# [^\n]*\n', '', _md_content(ledger), count=1)
+    leading = re.split(r'(?m)^#{1,6}[ \t]+', leading, maxsplit=1)[0]
+    sources = _md_fields(leading, 'Active authority')
+    for header, rows in _owner_tables(ledger, 'Current Continuation Snapshot'):
+        for row in rows:
+            if (_named_cell(header, row, 'field') or '').casefold() == 'active authority / scope / delivery-phase-unit':
+                sources.extend(v for key in ('current value','backing authority / evidence') if (v := _named_cell(header,row,key)))
+    ledger_scopes = set(re.findall(r'_hirmos/system/delivery/[A-Za-z0-9][A-Za-z0-9._-]*/DELIVERY_SCOPE\.md', '\n'.join(sources)))
+    if ledger_scopes and ledger_scopes != {scope_path}:
+        problem('Current Continuation Snapshot / active authority disagrees with selected candidate')
+    return problems
+
+def _active_session_baseline_navigation_problems(project_root, state, css):
+    """Concordance of the published/prospective Session Baseline navigation.
+
+    This is a navigation check, not an acceptance or implementation gate.
+    Ready, published blocked-entry and explicit live completion boundaries
+    have real local scope/register sources; EVIDENCE and DESIGN are JIT.
+    Archived rows remain historical and cannot replace the current source row.
+    """
+    ready = (state.get('status') == 'active' and state.get('lifecycle_stage') == 'implementation_readiness'
+             and state.get('session_focus') in ('session_baseline', 'phase_session_baseline'))
+    # Decision-only phase entry is a published current session, not idle and
+    # not a ready baseline. Do not require a material phase or optional Design.
+    blocked_entry = (state.get('status') == state.get('lifecycle_stage') == 'blocked'
+                     and state.get('session_focus') == 'phase_session_baseline'
+                     and state.get('active_phase') is None
+                     and state.get('active_authority') == '_hirmos/session/SESSION_SCOPE.md'
+                     and (project_root / 'session/SESSION_SCOPE.md').is_file()
+                     and (project_root / 'session/unresolved-items.md').is_file())
+    # A modern machine envelope with actual current scope/register is still
+    # live during completion and prearchive validation. Never substitute the
+    # prospective archive or terminal idle pointer for that current action.
+    completing = (state.get('status') == 'active'
+                  and state.get('lifecycle_stage') in ('implementation_complete', 'close_ready')
+                  and state.get('active_authority') == '_hirmos/session/SESSION_SCOPE.md'
+                  and (project_root / 'session/SESSION_SCOPE.md').is_file()
+                  and (project_root / 'session/unresolved-items.md').is_file())
+    if not (ready or blocked_entry or completing):
+        return []
+    problems = []
+    def problem(message):
+        problems.append('active session navigation FACT: ' + message)
+    scope_path = '_hirmos/session/SESSION_SCOPE.md'
+    register_path = '_hirmos/session/unresolved-items.md'
+    evidence_path = '_hirmos/session/EVIDENCE.md'
+    design_path = '_hirmos/session/DESIGN.md'
+    owner = 'Current Governance Context'
+    gov = _navigation_fields(_navigation_table(css, owner, ('field', 'value'), problem), owner, problem)
+    for key, expected in (('active session scope', scope_path), ('session unresolved register', register_path)):
+        if _md_plain(gov.get(key, '')) != expected:
+            problem(f'{owner}: {key} must identify {expected}')
+    if state.get('active_phase') and _md_plain(gov.get('active phase', '')) != state['active_phase']:
+        problem(f'{owner}: active phase disagrees with adopted phase {state["active_phase"]}')
+    if blocked_entry and not re.fullmatch(r'(?i)(?:none|n/?a|not[_ ]applicable|[-—–])', _md_plain(gov.get('active phase', ''))):
+        problem(f'{owner}: active phase must be unset before phase adoption')
+    command = gov.get('next governed command', '')
+    commands = re.findall(r'\bhirmos (?:start|continue|status|close)\b', command)
+    next_command = re.match(r'^`?(hirmos (?:start|continue|status|close))`?(?:$|\s+)', command)
+    if (not next_command or len(commands) != 1 or next_command[1] != state.get('recommended_next_command')
+            or next_command[1] not in state.get('allowed_next_commands', [])):
+        problem(f'{owner}: next governed command disagrees with machine recommendation')
+
+    owner = 'Source Artifact Index'
+    rows = _navigation_table(css, owner, ('source path', 'status'), problem,
+        aliases={'source artifact': 'source path', 'current pointer status': 'status', 'source class': 'class'})
+    kinds = {scope_path: 'session authorities', evidence_path: 'evidence sources', design_path: 'design sources'}
+    expected = {path: kind for path, kind in kinds.items()
+                if path == scope_path or (project_root / path.removeprefix('_hirmos/')).is_file()}
+    # Both observed Class / ID / name tables and the earlier path / Owns
+    # catalogue are navigation representations. Status describes the current
+    # pointer, not whether the baseline has been accepted by the user.
+    current_statuses = {'active', 'current', 'proposed', 'under_baseline_review', 'ready_for_baseline_review'}
+    if blocked_entry:
+        current_statuses.add('blocked')
+    if _l832z_scope_has_accepted_baseline(_read_optional_text(project_root / 'session/SESSION_SCOPE.md')):
+        current_statuses.add('accepted')
+    current = {path: 0 for path in expected}
+    sid = state.get('session_id')
+    for row in rows:
+        kind = _md_plain(row.get('class', '')).casefold()
+        status = _md_plain(row['status']).casefold().replace('-', '_').replace(' ', '_')
+        identity = _md_plain(row.get('id / name', ''))
+        path_list = _navigation_local_paths(row['source path'])
+        paths = set(path_list)
+        active_paths = paths & kinds.keys()
+        # A prior accepted scope or archived evidence is a valid historical
+        # source. It is not the current session source, even if a path is real.
+        if kind in kinds.values():
+            target = next(p for p, k in kinds.items() if k == kind)
+            archived = bool(paths) and all(p.startswith('_hirmos/system/history/sessions/') for p in paths)
+            # Do not reject other material evidence sources (e.g. parent
+            # delivery or ledger evidence). An explicit absence of the current
+            # source is contradictory once that source actually exists.
+            if target in expected and not paths and (not identity or identity == sid or identity.casefold() == 'none'):
+                problem(f'{owner}: {kind} row does not identify {target}')
+            if archived and (status in current_statuses - {'accepted'} or identity == sid):
+                problem(f'{owner}: archived {kind} row cannot identify the current session')
+        for path in active_paths:
+            # A session scope may also be indexed as a requirement/design
+            # source. Only count its session-authority row (or path catalogue).
+            kind_matches = not kind or kind == kinds[path]
+            if not kind_matches:
+                # A scope may legitimately be a requirement/design source as
+                # well; a separate actual Design/evidence file must not be
+                # disguised under the wrong class to bypass its owning row.
+                if path == design_path:
+                    problem(f'{owner}: {path} is indexed under the wrong source class')
+                continue
+            if path == design_path and paths != {path}:
+                problem(f'{owner}: {path} must be a distinct current source pointer')
+                continue
+            if path_list.count(path) != 1:
+                problem(f'{owner}: {path} is repeated within one pointer row')
+                continue
+            f = project_root / path.removeprefix('_hirmos/')
+            if path not in expected or not f.is_file() or f.resolve() != f.absolute():
+                problem(f'{owner}: missing or invalid local source {path}')
+                continue
+            if status not in current_statuses:
+                problem(f'{owner}: {path} has non-current pointer status {row["status"]!r}')
+                continue
+            if 'id / name' in row and identity != sid:
+                problem(f'{owner}: {path} identity disagrees with active session {sid}')
+                continue
+            if any(p.startswith('_hirmos/system/history/sessions/') for p in paths):
+                problem(f'{owner}: {path} mixes current and archived authority in one pointer row')
+                continue
+            current[path] += 1
+    for path, count in current.items():
+        if count != 1:
+            problem(f'{owner}: requires one current source row for {path}; found {count}')
+    return problems
+
 # Active scaffold must remain minimal in idle state: no empty future optional active artifacts.
 _session_root = root / 'session'
 _state_obj = json.loads((_session_root / 'SESSION_STATE.json').read_text()) if (_session_root / 'SESSION_STATE.json').exists() else {}
@@ -4872,6 +6363,18 @@ if _state_obj.get('status') == 'idle':
     _iu_files = list((_session_root / 'implementation-units').glob('IU-*.md')) if (_session_root / 'implementation-units').exists() else []
     if _iu_files:
         fail('PROD-L8.32L idle scaffold must not pre-create implementation-unit files')
+
+for _finding in _idle_navigation_problems(root, _state_obj, (root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md').read_text(errors='ignore')):
+    fail(_finding)
+
+for _finding in _active_delivery_baseline_navigation_problems(
+        root, _state_obj, _read_optional_text(root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md'),
+        _read_optional_text(_session_root / 'SESSION_LEDGER.md')):
+    fail(_finding)
+
+for _finding in _active_session_baseline_navigation_problems(
+        root, _state_obj, _read_optional_text(root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md')):
+    fail(_finding)
 
 print('PASS: HIRMOS PROD-L8.32L just-in-time artifact creation and derived pointer indexes static/runtime check')
 
@@ -4944,13 +6447,6 @@ l832f_required = {
         'pointer-complete, not evidence-complete',
         'Generated-Run Pointer Concordance Gate',
     ],
-    'system/accepted-state/CURRENT_SYSTEM_STATE.md': [
-        'pointer-complete, not content-complete',
-        'Work History Ledger',
-        'Source Artifact Index',
-        'Evidence State',
-        'pointer-complete, not evidence-complete',
-    ],
 }
 for rel, phrases in l832f_required.items():
     body = (root / rel).read_text(errors='ignore')
@@ -4963,9 +6459,23 @@ if len(css_template.splitlines()) > 380:
     fail('PROD-L8.32F CURRENT_SYSTEM_STATE template remains too large for pointer-compression target (>380 lines)')
 print('PASS: HIRMOS PROD-L8.32F evidence and current-state pointer compression static check')
 
+# Finder metadata is advisory in projects. Release archive verification
+# independently rejects it before extraction.
+_project_root = root.parent if root.name == '_hirmos' else root
+_excluded_artifact_parts = {'.git', 'node_modules', '.next', 'dist', 'build'}
+for _directory, _subdirs, _files in os.walk(_project_root):
+    _metadata = next((name for name in ('.DS_Store', '__MACOSX') if name in _subdirs or name in _files), None)
+    if _metadata is not None:
+        _location = (Path(_directory) / _metadata).relative_to(_project_root)
+        print(f'NOTICE: Finder metadata present: {_location}. Exclude it from packages.')
+        break
+    _subdirs[:] = [name for name in _subdirs if name not in _excluded_artifact_parts]
+
 if VALIDATION_ERRORS:
     print(f'FAIL: HIRMOS validation reported {len(VALIDATION_ERRORS)} failure(s)')
     sys.exit(1)
+if VALIDATION_NOTICES:
+    print(f'NOTICE: {len(VALIDATION_NOTICES)} recorded-deviation notice(s) above; those archives are immutable evidence and are not qualified as clean by this run')
 
 
 # PROD-L8.32I IU planning / execution boundary restoration
@@ -4973,8 +6483,7 @@ _l832i_required = {
     'core/commands/start.md': ['IU Planning', 'not implementation or IU execution', 'Baseline acceptance authorizes IU planning/materialization only'],
     'core/commands/continue.md': ['IU Planning / IU Execution boundary', 'IU_PLANNING_COMPLETE', 'IU_EXECUTION_AUTHORIZED', 'must not edit project files or execute IUs in the same continuation'],
     'core/commands/continue.md': ['IU Planning / IU Execution boundary', 'IU_PLANNING_COMPLETE', 'IU_EXECUTION_AUTHORIZED'],
-    'core/templates/checkpoints/START_CHECKPOINT_OUTPUT.md': ['next step is IU Planning only', 'will not edit project files or begin IU execution until you later accept the IU plan'],
-    'core/templates/checkpoints/SESSION_BASELINE_CHECKPOINT_OUTPUT.md': ['IU Planning only', 'IU Plan — Review or Change', 'will not edit project files or begin IU execution until you later accept the IU plan'],
+    'core/templates/checkpoints/SESSION_BASELINE_CHECKPOINT_OUTPUT.md': ['next step is IU Planning only', 'IU Plan — Review or Change', 'will not edit project files or begin IU execution until you later accept the IU plan'],
     'core/templates/checkpoints/IU_PLAN_CHECKPOINT_OUTPUT.md': ['IU Plan — Review or Change', 'IU execution has not started', 'Accept IU plan and begin IU execution'],
     'core/templates/session/SESSION_LEDGER.md': ['IU Planning / IU Execution Boundary Record', 'IU_PLANNING_COMPLETE', 'IU_EXECUTION_AUTHORIZED'],
     'extensions/implementation-agent/capabilities/implementation-unit-planning/entrypoints/default.md': ['IU Plan — Review or Change', 'must not edit project files or start IU execution in the same continuation'],
@@ -5036,10 +6545,6 @@ _l832q_required = {
         'PROD-L8.32Q Accepted-State Concordance Simplification',
         'must not require duplicated delivery status logs',
     ],
-    'system/accepted-state/CURRENT_SYSTEM_STATE.md': [
-        'PROD-L8.32Q Accepted-State Concordance Simplification',
-        'must not require duplicated delivery status logs',
-    ],
     'core/templates/session/SESSION_LEDGER.md': [
         'PROD-L8.32Q Archive-State Semantics',
         'Archived Session State Concordance',
@@ -5078,32 +6583,26 @@ for _rel in ['core/templates/system/delivery/DELIVERY_PLAN.md', 'core/templates/
         print(f'FAIL: PROD-L8.32Q {_rel} still contains narrative Delivery Status Update Log heading')
         sys.exit(1)
 
-def _l832q_delivery_complete_signals(delivery_id: str, scope_txt: str, plan_txt: str, css_txt: str, phase_texts: list[str]) -> bool:
-    combined = '\n'.join([scope_txt, plan_txt, css_txt])
-    if re.search(rf'{re.escape(delivery_id)}[\s\S]{{0,600}}\b(completed|complete|accepted|closed)\b', combined, re.I):
-        return True
-    if phase_texts and all(re.search(r'Lifecycle status\s*:\s*(ACCEPTED|COMPLETE|CLOSED|PARTIAL)', txt, re.I) for txt in phase_texts):
-        return True
-    if re.search(r'Close result\s*:\s*(ACCEPTED|COMPLETE|PARTIAL|CLOSED)', scope_txt, re.I):
-        return True
-    return False
 
 _delivery_root = root / 'system/delivery'
 if _delivery_root.exists():
     _plan_txt = (_delivery_root / 'DELIVERY_PLAN.md').read_text(errors='ignore') if (_delivery_root / 'DELIVERY_PLAN.md').exists() else ''
-    _css_txt = (root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md').read_text(errors='ignore') if (root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md').exists() else ''
+    _roadmap_problems = _delivery_roadmap_problems(root, _plan_txt)
+    if _roadmap_problems:
+        for _problem in _roadmap_problems:
+            print('FAIL: project delivery roadmap: ' + _problem)
+        sys.exit(1)
     if re.search(r'(?m)^##\s*Delivery Status Update Log\b', _plan_txt, re.I):
         print('FAIL: PROD-L8.32Q generated DELIVERY_PLAN.md recreates narrative Delivery Status Update Log')
         sys.exit(1)
     for _scope in _delivery_root.glob('*/DELIVERY_SCOPE.md'):
         _delivery_id = _scope.parent.name
         _scope_txt = _scope.read_text(errors='ignore')
-        _phase_texts = [p.read_text(errors='ignore') for p in sorted((_scope.parent / 'phases').glob('PHASE-*.md'))]
-        _complete = _l832q_delivery_complete_signals(_delivery_id, _scope_txt, _plan_txt, _css_txt, _phase_texts)
+        _complete = bool(_delivery_completion_signals(_scope_txt, _plan_txt, _delivery_id)[0])
         if _complete and re.search(r'(?m)^Status\s*:\s*ACTIVE\b', _scope_txt, re.I):
             print(f'FAIL: PROD-L8.32Q delivery completion conflict: {_scope.relative_to(root)} keeps Status: ACTIVE while completion is derived elsewhere')
             sys.exit(1)
-        if _complete and re.search(r'\|[^\n]*\bPROPOSED\b[^\n]*\|', _scope_txt, re.I) and re.search(r'\b(FR-|NFR-|Requirement)\b', _scope_txt, re.I):
+        if _complete and _delivery_has_proposed_requirement_rows(_scope_txt):
             print(f'FAIL: PROD-L8.32Q completed delivery scope preserves PROPOSED requirement/status rows: {_scope.relative_to(root)}')
             sys.exit(1)
         if _complete:
@@ -5147,7 +6646,7 @@ _l832r_required = {
     'tools/test_l832r_installed_fixture_hygiene.py': [
         'test_q_fixture_isolation_inside_installed_project_passes',
         'test_roadmap_status_field_fails',
-        'test_macos_artifact_hygiene_fails',
+        'test_finder_metadata_is_advisory',
     ],
 }
 for _rel, _phrases in _l832r_required.items():
@@ -5168,12 +6667,16 @@ for _rel in [
     'core/commands/status.md',
     'core/commands/close.md',
     'core/templates/system/CURRENT_SYSTEM_STATE.md',
-    'system/accepted-state/CURRENT_SYSTEM_STATE.md',
 ]:
     _body = (root / _rel).read_text(errors='ignore')
     if 'Phase Progress Ledger' in _body:
         print(f'FAIL: PROD-L8.32R {_rel} still uses Phase Progress Ledger wording instead of Phase Progress Pointer Index')
         sys.exit(1)
+
+# Preserve the actual obsolete generated-section guard, not the vocabulary ban
+# on descriptions of previous project/history formats.
+if re.search(r'(?m)^##\s*Phase Progress Ledger\b', _md_content((root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md').read_text(errors='ignore')), re.I):
+    fail('PROD-L8.32R generated CURRENT_SYSTEM_STATE.md recreates narrative Phase Progress Ledger heading')
 
 # Framework templates must not expose top-level writable roadmap lifecycle status fields.
 for _rel in ['core/templates/system/delivery/DELIVERY_PLAN.md']:
@@ -5182,20 +6685,9 @@ for _rel in ['core/templates/system/delivery/DELIVERY_PLAN.md']:
         print(f'FAIL: PROD-L8.32R {_rel} still contains writable Roadmap status field')
         sys.exit(1)
 
-_project_root = root.parent if root.name == '_hirmos' else root
-_excluded_artifact_parts = {'.git', 'node_modules', '.next', 'dist', 'build'}
-for _path in _project_root.rglob('*'):
-    _parts = set(_path.parts)
-    if _parts & _excluded_artifact_parts:
-        continue
-    if _path.name == '.DS_Store' or _path.name == '__MACOSX':
-        print(f'FAIL: PROD-L8.32R forbidden macOS/package artifact present: {_path.relative_to(_project_root)}')
-        sys.exit(1)
-
 _delivery_complete_anywhere = False
 if _delivery_root.exists():
     _plan_txt = (_delivery_root / 'DELIVERY_PLAN.md').read_text(errors='ignore') if (_delivery_root / 'DELIVERY_PLAN.md').exists() else ''
-    _css_txt = (root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md').read_text(errors='ignore') if (root / 'system/accepted-state/CURRENT_SYSTEM_STATE.md').exists() else ''
     if re.search(r'(?m)^Roadmap status\s*:', _plan_txt, re.I):
         print('FAIL: PROD-L8.32R generated DELIVERY_PLAN.md recreates top-level Roadmap status field; roadmap posture must be derived')
         sys.exit(1)
@@ -5205,8 +6697,7 @@ if _delivery_root.exists():
     for _scope in _delivery_root.glob('*/DELIVERY_SCOPE.md'):
         _delivery_id = _scope.parent.name
         _scope_txt = _scope.read_text(errors='ignore')
-        _phase_texts = [p.read_text(errors='ignore') for p in sorted((_scope.parent / 'phases').glob('PHASE-*.md'))]
-        _complete = _l832q_delivery_complete_signals(_delivery_id, _scope_txt, _plan_txt, _css_txt, _phase_texts)
+        _complete = bool(_delivery_completion_signals(_scope_txt, _plan_txt, _delivery_id)[0])
         _delivery_complete_anywhere = _delivery_complete_anywhere or _complete
         for _phase in (_scope.parent / 'phases').glob('PHASE-*.md'):
             _phase_txt = _phase.read_text(errors='ignore')
@@ -5288,7 +6779,7 @@ for _rel in ['core/commands/start.md', 'core/commands/continue.md', 'core/comman
             print(f'FAIL: PROD-L8.32S {_rel} retained obsolete packet-wrapper wording: {_forbidden}')
             sys.exit(1)
 
-for _path in root.rglob('*'):
+for _path in _framework_files():
     if not _path.is_file():
         continue
     try:
@@ -5306,3 +6797,6 @@ for _path in root.rglob('*'):
             sys.exit(1)
 
 print('PASS: HIRMOS PROD-L8.32S runtime command surface unification static/runtime check')
+
+if _CHECK_COMPLETION_CANDIDATE:
+    print('NOTICE: Completion candidate checks passed. Completion still requires the recorded result and governing authority.')

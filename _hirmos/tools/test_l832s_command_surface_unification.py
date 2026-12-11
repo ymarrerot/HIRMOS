@@ -4,15 +4,16 @@
 The former _hirmos/core/runtime/*.packet.md layer is intentionally removed.
 The compact runtime command authority now lives directly under _hirmos/core/commands/.
 """
+import json
 from pathlib import Path
-import sys
+
+from _fixture_support import run_cases
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def fail(msg: str) -> None:
-    print(f"FAIL: {msg}")
-    sys.exit(1)
+    raise AssertionError(msg)
 
 
 def test_runtime_directory_removed() -> None:
@@ -45,7 +46,11 @@ def test_commands_are_canonical_authority() -> None:
 
 def test_no_active_packet_references() -> None:
     allowed = {ROOT / 'CHANGELOG.md', ROOT / 'UPGRADE_GUIDE.md', ROOT / 'tools/validate.py', ROOT / 'tools/test_l832s_command_surface_unification.py'}
+    bundled = set(json.loads((ROOT / 'hirmos.config.json').read_text()).get('framework', {}).get('bundled_extensions', ['design-agent', 'implementation-agent', 'system-state-agent']))
     for path in ROOT.rglob('*'):
+        relative = path.relative_to(ROOT)
+        if relative.parts[0] in {'session', 'system', 'inputs', 'hirmos.config.json', '.git', '__pycache__'} or (relative.parts[0] == 'extensions' and len(relative.parts) > 1 and relative.parts[1] not in bundled):
+            continue
         if not path.is_file() or path in allowed:
             continue
         try:
@@ -60,12 +65,5 @@ def test_no_active_packet_references() -> None:
                 fail(f'obsolete runtime packet reference in {path.relative_to(ROOT)}: {token}')
 
 
-def main() -> None:
-    tests = [test_runtime_directory_removed, test_commands_are_canonical_authority, test_no_active_packet_references]
-    for test in tests:
-        test()
-    print(f'PASS: PROD-L8.32S command surface unification fixtures passed ({len(tests)}/{len(tests)})')
-
-
 if __name__ == '__main__':
-    main()
+    raise SystemExit(run_cases(globals(), 'PROD-L8.32S command surface unification fixtures'))

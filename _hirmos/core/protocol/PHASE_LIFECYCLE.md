@@ -180,6 +180,8 @@ Do-not-touch boundaries are explicit
 Compatibility and data/migration safety constraints are considered when relevant
 ```
 
+Record the concrete controls in the phase-owned `Brownfield Controls` section using the template labels above. Ordinary Markdown bullet fields and bare scalar fields are equivalent. Older equivalent preservation, regression and do-not-touch labels may be read without rewriting historical records; affected surfaces must still be explicit. Conflicting or placeholder controls do not establish readiness. Apply the same concrete-field discipline to the `Greenfield Controls` section when applicable.
+
 A brownfield phase must not be adopted if the current system has not been inspected enough to identify preservation and regression risk.
 
 ### Mixed Phase Entry Gate
@@ -298,8 +300,8 @@ Before `PHASE-xx.md` may record `Lifecycle status: ACCEPTED`, HIRMOS must verify
 - all phase exit criteria are satisfied or explicitly deferred/excluded with rationale;
 - all adopted Session Scope items are reviewed;
 - every implementation unit has execution evidence and unit review;
-- `SESSION_SCOPE.md` close verification records phase coverage and acceptance verdict;
-- `SESSION_LEDGER.md` close/update control pointers records the accepted phase transaction;
+- `SESSION_SCOPE.md` close verification records phase coverage and acceptance verdict under the existing `Phase Progress / Carry-Forward Review` and `Phase Acceptance Review` subsections of its template; use the literal `Phase acceptance verdict:` field and pointers to actual evidence;
+- `SESSION_LEDGER.md` records `Phase Acceptance Enforcement Record` and the applicable `Phase Acceptance Transaction` in its close-time delivery/phase status transaction; use the existing template and actual outcome, remaining adopted work and evidence;
 - Delivery Plan and Phase file status are updated;
 - `CURRENT_SYSTEM_STATE.md` delivery pointers are refreshed;
 - unresolved, partial, blocked, or deferred work is reconciled before acceptance.
@@ -310,7 +312,7 @@ Greenfield phases require MVP-slice evidence, architecture-to-implementation rec
 
 ### Brownfield Acceptance Rules
 
-Brownfield phases require preservation evidence, affected-surface review, regression-sensitive behavior review, compatibility/data-safety review when applicable, and confirmation that do-not-touch boundaries were respected.
+Brownfield phases require preservation evidence, affected-surface review, regression-sensitive behavior review, compatibility/data-safety review when applicable, and confirmation that do-not-touch boundaries were respected. Record these in the owning `PHASE-xx.md` `Brownfield Acceptance Evidence` subsection; set its literal `Brownfield acceptance evidence:` field to COMPLETE only after actual review establishes all applicable obligations. Use the same existing Greenfield Acceptance Evidence field for greenfield/mixed phases. Do not assume a generic phase gate PASS supplies missing phase-type evidence.
 
 ### Mixed Acceptance Rules
 

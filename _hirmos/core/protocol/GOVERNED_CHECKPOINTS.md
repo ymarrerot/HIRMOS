@@ -3,7 +3,7 @@
 Status: core protocol.
 Purpose: define how HIRMOS surfaces user-facing checkpoints without heavy output-governance machinery.
 
-Governed checkpoints are user-facing outputs that can affect continuation. They must follow the canonical HIRMOS interaction posture and be backed by existing session artifacts.
+Governed checkpoints are user-facing outputs that can affect continuation. They must follow the canonical HIRMOS interaction posture and be backed by existing focus-appropriate authority and session controls.
 
 ## Required rule
 
@@ -64,18 +64,30 @@ Include artifact pointers, assumptions, risks, validation/evidence status, imple
 
 ## Unresolved-item checkpoint rule
 
-A checkpoint that asks for user input must be sourced from `_hirmos/session/unresolved-items.md` when the input concerns decisions, assumptions, risks, scope, blockers, or continuation.
+A checkpoint that asks for user input concerning decisions, assumptions, risks, scope, blockers or continuation must be sourced from the focus-appropriate unresolved register.
 
 Gated items must be surfaced before they block Design, Implementation, implementation-readiness, Update System State, or close.
 
-Non-gating assumptions may be carried only when the assumption, risk, scope, owner/source, and revalidation point are recorded in `_hirmos/session/unresolved-items.md`.
+Non-gating assumptions may be carried only when the assumption, risk, scope, owner/source, and revalidation point are recorded in that owning register.
+
+## Mandatory template conformance before publication
+
+The applicable focus-specific checkpoint template is the sole response scaffold. Required headings, per-item fields, exact statements, inspection paths and response choices are mandatory; progressive disclosure applies only to supplementary detail. Links or counts cannot replace required disclosures. Resolve Start selection and IU Plan's imported Session Baseline sections before drafting.
+
+Apply Beyond Clear Specs to the concrete response, not only the feed:
+
+1. For a templated pause, copy the installed required heading and response shape into a temporary Markdown draft outside the project using ordinary local file operations. Populate in place from actual scope, Current Checkpoint Feed, backing evidence and machine continuation state; replace instructional prose, keep applicable headings and field labels, and copy prescribed literal text/command blocks directly from their owning template. Remove only inapplicable branches; adapt permitted IDs, numbers and paths. Do not recreate the structure or fixed blocks from memory.
+2. Reopen the completed draft and template side by side. Check ordered headings and every applicable field; compare fixed blocks literally (ordinary local comparison, e.g. `diff` or exact-string search), and verify actual inspection paths exist and are non-placeholder. Reconcile each surfaced item, scope/risk/revalidation, response mapping, empty statement and recommended legal action against its owner. Correct and recheck before publication. For non-templated decision or blocked pauses, reuse the applicable focus-specific template's per-item disclosure fields for actual material feed items, with existing legal response mapping and recovery action. Preserve mandatory disclosures; technical-review visibility alone does not justify a separate pause. Do not require empty categories outside a dedicated template. Hold on unresolved material defects or unsupported readiness; never assert a check passed when it did not run.
+3. Publish that checked draft without summarizing or rewriting it. This is a Runner procedure, not a guarantee of unchanged native chat delivery: qualify actual publication from the transcript, not the draft or record validator alone. If native tooling cannot support the concrete-draft check/publication, disclose the limitation; do not invent verification.
+
+Use existing checkpoint inputs and Continuation Boundary Log; the draft is temporary, not an authority or session artifact. No second inventory, checklist artifact, renderer, mandatory reviewer or user pause. For `delivery_baseline`, use the delivery unresolved owner, not a session-local substitute.
 
 ## Checkpoint completion
 
 A checkpoint is complete only when:
 
 - Current Continuation Snapshot is current when required;
-- `SESSION_LEDGER.md` Continuation Boundary Log records the surfaced boundary;
+- `SESSION_LEDGER.md` Continuation Boundary Log records the surfaced boundary; the optional Governed Continuation Summary is rendered from that log, the current snapshot, machine state and owning unresolved register, not independently maintained current status fields;
 - execution controls reflect the checkpoint terminal state;
 - unresolved-item dispositions affected by the checkpoint are recorded;
 - the user-facing output does not claim more than the artifacts support.
@@ -108,7 +120,7 @@ If claim reconciliation downgrades the claim, the checkpoint must surface the do
 
 A governed checkpoint must surface autonomous technical decisions when they become material to continuation, implementation authorization, technical review, production readiness, or release readiness.
 
-Use `_hirmos/session/DESIGN.md` as the backing artifact for technical decisions and `_hirmos/session/DESIGN.md` / `_hirmos/session/EVIDENCE.md` for material integration posture.
+Use the applicable existing technical decision authority (Design when present, otherwise the governing scope/baseline) and actual integration evidence for material integration posture.
 
 By default, summarize only:
 

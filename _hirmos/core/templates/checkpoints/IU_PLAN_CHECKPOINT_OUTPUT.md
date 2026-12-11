@@ -28,6 +28,10 @@ List each IU as a compact pointer only:
 |---|---|---|---|
 | IU-xx | | `_hirmos/session/implementation-units/IU-xx.md` | SEALED / BLOCKED |
 
+### Unresolved items at IU Plan review
+
+Directly review `_hirmos/session/unresolved-items.md#Current Checkpoint Feed`. Render the same three disclosure sections, required per-item fields, and explicit empty-category statements as `SESSION_BASELINE_CHECKPOINT_OUTPUT.md`: Decisions needing your action; Assumptions HIRMOS will carry unless changed; Technical decisions available for review. Include material scope and revalidation requirements and affected IU boundaries. Do not substitute an IU pointer or count for a material decision. If a gated item affects IU execution, identify the required answer or explicitly adopted recommendation and do not claim that execution is authorized until it is reconciled. Use the actual surfaced item numbers for change, uncertainty or technical review requests.
+
 ### Boundary statement
 
 Say this explicitly:
@@ -39,7 +43,7 @@ IU planning is complete. IU execution has not started. No material project-file 
 ### How to respond
 
 ```text
-To begin implementation execution:
+To begin implementation execution (only after applicable gated decisions are reconciled):
 hirmos continue "Accept IU plan and begin IU execution"
 
 To change the IU plan:

@@ -31,7 +31,7 @@
         ]
       },
       "skills": {
-        "wrapper": "templates/skills/per-command-skill.md",
+        "wrapper": "templates/skills/claude-per-command-skill.md",
         "target_pattern": ".claude/skills/hirmos-{command}/SKILL.md",
         "commands": [
           "start",

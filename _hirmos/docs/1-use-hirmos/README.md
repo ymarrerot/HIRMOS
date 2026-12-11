@@ -31,6 +31,8 @@ HIRMOS uses the smallest honest structure for the request:
 
 When IU mode applies, expect an IU Planning pause before IU Execution.
 
+For optional independent engineering support, see [Selective engineering collaboration](getting-started/selective-collaboration.md). Ordinary solo operation does not depend on it.
+
 ## Examples
 
 - [Delivery Baseline and Phase/Session Flow](examples/delivery-baseline-and-phase-session.md)

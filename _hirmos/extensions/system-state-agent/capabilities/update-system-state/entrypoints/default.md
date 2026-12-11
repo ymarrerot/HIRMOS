@@ -52,10 +52,10 @@ Synchronize reviewed accepted outcomes into durable system state, preserve sessi
 2. Confirm whether the session has reviewed outcomes eligible for accepted-state update.
 3. Confirm applicable evidence: Design readiness, implementation-unit reviews, `EVIDENCE.md` when present, unresolved-item dispositions, `SESSION_SCOPE.md` close verification, and `SESSION_LEDGER.md` close/update control pointers.
 4. Separate outcomes into accepted outcomes, rejected/not-applied outcomes, evidence-only artifacts, and carry-forward items.
-5. Create or update `_hirmos/session/SESSION_LEDGER.md` with the update decision and evidence basis.
+5. Create or update `_hirmos/session/SESSION_LEDGER.md` with the update decision and evidence basis. For adopted phases, reconcile the owning Phase Acceptance Evidence Gate, SESSION_SCOPE Phase Acceptance Review and ledger Phase Acceptance Enforcement Record / close-time Phase Acceptance Transaction before proposed-close validation, using the installed templates and `PHASE_LIFECYCLE.md`. Verify literal applicable phase-type evidence from actual evidence, not a general acceptance claim.
 6. Create or update `_hirmos/session/SESSION_LEDGER.md` with archive readiness and active-session reset requirements.
 7. Apply accepted-state changes only when controls and evidence allow it.
-8. Archive the full active session under `_hirmos/system/history/sessions/<session-id>/`.
+8. Prepare and validate the close transaction in the disposable/staged candidate, finalize archive header/manifest and derived pointer normalization under `CLOSE_ARCHIVE_AND_ACCEPTED_STATE.md`, then publish the full archive under `_hirmos/system/history/sessions/<session-id>/`. Never rewrite already published history.
 9. Reset `_hirmos/session/` to clean session state after normal close, preserving only required scaffolding.
 10. Record abort close separately without pretending outcomes were accepted.
 

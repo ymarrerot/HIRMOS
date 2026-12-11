@@ -9,7 +9,8 @@
   "activation": {
     "default": "conditional",
     "triggers": [
-      "an implementation unit has been executed or needs local review before completion"
+      "an implementation unit has been executed or needs local review before completion",
+      "an isolated implementation candidate has returned and needs independent review before integration"
     ]
   },
   "requires_artifacts": [
@@ -28,5 +29,15 @@
   "unresolved_items": {
     "producer": true,
     "required_when_material": true
+  },
+  "collaboration": {
+    "version": 1,
+    "activity": "implementation_review",
+    "role": "review_engineer",
+    "command": "hirmos continue",
+    "milestone": "unit_candidate_ready",
+    "participation": "required",
+    "access": "read_only",
+    "task": "Independently review the exact frozen unit candidate against the sealed IU, accepted scope, related repository behavior, and current validation evidence. Return findings tied to criteria, paths and candidate identity, including limitations. Do not integrate or modify the candidate."
   }
 }

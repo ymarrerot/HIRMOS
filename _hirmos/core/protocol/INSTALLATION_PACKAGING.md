@@ -44,6 +44,8 @@ Installers must preserve existing target-project runtime state by default:
 - `_hirmos/session/`
 - `_hirmos/inputs/`
 
+The single `_hirmos/extensions/` root contains bundled and independently installed extensions. Framework distribution metadata `framework.bundled_extensions` in `hirmos.config.json` identifies the bundled directories and must match package contents. Supported idle updates replace or retire only previously bundled directories, install incoming bundled directories, preserve independently installed directories untouched, and validate the combined candidate before mutation. An incoming identity collision or incompatible extension blocks the update. Older updaters do not provide this guarantee; do not use them with independent extensions. A legacy installation without an inventory is supported only with the known three bundled directories; otherwise ownership is ambiguous and update stops.
+
 A fresh install may remove `_hirmos/` only when explicitly requested.
 
 ## Packaging verification

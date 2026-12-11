@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Focused checks for PROD-L8.33J bootstrap front-door simplification and authority deduplication."""
 from pathlib import Path
+
+from _fixture_support import run_cases
 import re
-import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,26 +59,5 @@ def check_command_pointer_deduplication() -> None:
     assert adaptive.group(1).count('_hirmos/core/commands/<command>.md') == 1
 
 
-def main() -> int:
-    tests = [
-        check_first_contact_surface,
-        check_bootstrap_repetition_boundary,
-        check_status_fast_path_alignment,
-        check_command_pointer_deduplication,
-    ]
-    failures = []
-    for test in tests:
-        try:
-            test()
-            print(f'PASS: {test.__name__}')
-        except AssertionError as exc:
-            failures.append((test.__name__, str(exc)))
-            print(f'FAIL: {test.__name__}: {exc}')
-    if failures:
-        return 1
-    print(f'PASS: PROD-L8.33J focused checks ({len(tests)}/{len(tests)})')
-    return 0
-
-
 if __name__ == '__main__':
-    sys.exit(main())
+    raise SystemExit(run_cases(globals(), 'PROD-L8.33J focused checks'))

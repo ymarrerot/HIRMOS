@@ -36,6 +36,16 @@ Multi-session delivery is selected because the work needs durable multi-session 
 
 HIRMOS must not escalate work to multi-session delivery merely because it is greenfield, broad, app-like, or being used for framework validation. HIRMOS must also not force work into one session when the smaller shape would hide important risk, weaken validation, fragment accepted-state continuity, or make the work impossible to review safely.
 
+## Complete requested outcome and progressive delivery authority
+
+When the actual request calls for an entire outcome delivered in multiple stages, plan that complete requested outcome before publishing the first Delivery Baseline, even when only the first delivery will be selected. Infer this need from current state, source scope, dependencies, validation and real release boundaries; do not require the user to name HIRMOS deliveries or inflate a bounded single-session or single-delivery request. Smallest sufficient execution scope is not a limit on the planning horizon.
+
+The existing project `DELIVERY_PLAN.md` owns the proposed delivery index, relationships and Delivery Coverage Matrix. Account for the entire requested outcome at an appropriate source-backed granularity: map requirement IDs or explicitly bounded source groups (including applicable cross-cutting requirements and known open decisions) to delivery IDs, or record an explicit conditional, deferred, excluded or unresolved disposition with reason, decision owner and reconsideration boundary where applicable. Never treat input preservation, an illustrative future-area list, or selected-delivery phase coverage as full-project coverage. Review the full source universe and identify omissions, overlaps and unresolved allocations; report gaps truthfully rather than asserting detailed resolution or production readiness. Large supporting rule catalogs may be allocated by traceable bounded groups, not copied or exhaustively designed at intake. Preserve the source references and the downstream obligation to reconcile individual applicable rules before affected authorization.
+
+Give each sufficiently defined delivery a meaningful preliminary `DELIVERY_SCOPE.md` with `Authority status: DRAFT` or `PROPOSED`: intended outcome, source-backed scope and exclusions, dependencies, readiness/evidence expectations, material open boundaries, and anticipated phases where justified. In the root index use `planned` (or the truthful applicable proposed/deferred state); include the actual scope path. Unresolved future boundaries belong in the roadmap coverage matrix with no fabricated delivery or dangling path. Do not instantiate future phase files, future unresolved registers, optional requirements/design authority, session scopes or IUs merely to plan. Only the selected delivery receives the complete review-ready baseline, including actual unresolved register and complete applicable phase coverage. Scope plans are not accepted authority. Elaborate and revalidate each later candidate against actual accepted state when it becomes next.
+
+At the initial Delivery Baseline, surface the complete provisional roadmap and its coverage limitations with the detailed selected delivery. Review both together; accepting the selected delivery baseline does not accept future scopes, resolve later decisions, authorize later work, or create implementation authority. A request to revise an unaccepted roadmap/baseline remains Design at the same review boundary; preserve prior evidence and do not treat it as acceptance. Maintain the roadmap as actual scope changes; preserve accepted historical scopes and revise only under applicable authority.
+
 ## Delivery shape decision gate
 
 Every implementation-capable `hirmos start` must answer this literal decision before implementation readiness:
@@ -203,7 +213,7 @@ Close-time pointer update is mandatory when a session accepts, partially accepts
 
 `hirmos start` and Understand System State must inspect these pointers before selecting a delivery shape. If `CURRENT_SYSTEM_STATE.md` identifies a `Next recommended delivery` and the user request is absent, broad, or compatible with continuing planned work, `hirmos start` must adopt that delivery context before considering a single-session path. If the user request is clearly unrelated, HIRMOS must record the override rationale before ignoring the recommendation.
 
-A project may start with multiple planned deliveries, and later add another durable delivery for a major change, migration, hardening pass, release, or other multi-session need. HIRMOS must preserve the existing roadmap and add the new delivery; it must not overwrite historical delivery entries.
+A project may start with multiple planned deliveries as required by Complete requested outcome and progressive delivery authority, and later add another durable delivery for a major change, migration, hardening pass, release, or other multi-session need. HIRMOS must preserve the existing roadmap and add the new delivery; it must not overwrite historical delivery entries.
 
 ## Delivery / Phase Capability Routing
 
@@ -217,7 +227,7 @@ DELIVERY_PHASE_SESSION / phase_session_baseline
   phase-baseline → session-scope → implementation-readiness
 ```
 
-- `delivery-baseline` creates or updates `_hirmos/system/delivery/DELIVERY_PLAN.md`, `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md`, `_hirmos/system/delivery/<delivery-id>/unresolved-items.md`, and optional delivery-level `REQUIREMENTS.md` / `DESIGN.md` only when justified.
+- `delivery-baseline` creates or updates the project roadmap and applicable preliminary delivery scopes under the complete requested outcome rule, plus the selected `_hirmos/system/delivery/<delivery-id>/DELIVERY_SCOPE.md`, `_hirmos/system/delivery/<delivery-id>/unresolved-items.md`, and optional delivery-level `REQUIREMENTS.md` / `DESIGN.md` only when justified.
 - `delivery-baseline` must stop at `Delivery Baseline — Review or Change`; it must not create `SESSION_SCOPE.md`, `PHASE-xx.md`, or implementation units before baseline acceptance by default.
 - `phase-baseline` runs only after delivery-baseline acceptance or amendment. It instantiates the next needed `PHASE-xx.md` when phase files are selected and prepares the bounded phase/session authority.
 - `phase-baseline` must write a scalar `Entry criteria status` field in the instantiated phase and refresh `DELIVERY_PLAN.md`, `SESSION_LEDGER.md`, and Current System State delivery pointers so post-continue artifacts do not retain delivery-baseline-only `PENDING`, `NOT_APPLICABLE`, or `Current phase: none` values.
@@ -314,7 +324,12 @@ Required pointer fields must include delivery governance active, delivery roadma
 When phase files are used, `SESSION_SCOPE.md` must adopt exactly one durable phase file before implementation unless adoption is explicitly `NOT_APPLICABLE`. Adoption status: ADOPTED / NOT_APPLICABLE / BLOCKED. Multiple adopted active phase files are blocked unless the session is explicitly review-only and records why implementation is not authorized.
 
 
+For a phase-backed session, record adoption in the Session Scope's Active Durable Phase Adoption section and fill the owning delivery and phase paths under Delivery-Governed Adoption. Keep applicable machine pointers consistent with those paths. A coverage result describes coverage within the adopted scope. The validator activates phase checks from the selected phase-backed route, recorded adoption, or an active phase pointer. The bounded `phase_session_baseline` focus alone is not phase-file authority: direct adoption from an accepted `MULTI_SESSION_DELIVERY` route records `NOT_APPLICABLE`, no active phase, and the concordant durable delivery plan and scope. A delivery baseline uses the delivery scope directly.
+
 ## Close-Time Delivery Plan / Phase Status Update Enforcement
+
+Refresh the existing Delivery Status Pointer Index from the actual fully qualified phase files, not from completion words in narrative or another delivery's same-numbered phase. Where the parent Phase Plan has explicit materialized phase pointer and status columns, reconcile the terminal phase row with its actual phase owner as well. At terminal close include a concordant projection for every materialized accepted/partial/closed phase; if using the explicit phase table, bind Phase, Final status and Owning phase file for each applicable phase. Older compact parent-specific phase/status notes or path-bearing index rows remain readable. A staged terminal phase status during prearchive validation is not publication: keep the adopted Current phase pointer and legal Close action until the transaction publishes; only then clear inactive current pointers and record archive locations. Never alter historical archives to repair a current pointer.
+
 
 Required close-time status authority chain: `SESSION_SCOPE.md` → `PHASE-xx.md` when applicable → `DELIVERY_SCOPE.md` → `DELIVERY_PLAN.md` → `CURRENT_SYSTEM_STATE.md`. Close is blocked if Delivery Plan status, Delivery Scope status, phase status, or current-system-state delivery pointers contradict the accepted close verdict.
 

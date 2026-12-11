@@ -71,13 +71,13 @@ When an advancing command reaches a lifecycle boundary that requires capability 
 
 1. Confirm the active lifecycle stage from `_hirmos/session/SESSION_STATE.json` and `_hirmos/session/SESSION_LEDGER.md`.
 2. Read this protocol before selecting extension or capability entrypoints.
-3. Inspect installed extension manifests at `_hirmos/extensions/*/extension.json`.
-4. Select candidate extensions whose `lifecycle_stages` includes the active lifecycle stage.
+3. Inspect installed extension manifests at `_hirmos/extensions/*/extension.json`. If there are extensions outside the framework-owned `framework.bundled_extensions` inventory in `hirmos.config.json`, run `python3 _hirmos/tools/validate.py --check-extensions` from the project root before using their entrypoints; stop on structural validation failure or identity collision. This scoped check does not replace ordinary lifecycle-boundary validation.
+4. Select candidate extensions whose `lifecycle_stages` includes the active lifecycle responsibility (see stage names below).
 5. Resolve each selected extension's default entrypoint from `extension.json.entrypoints.default`.
 6. Read the selected extension entrypoint before running extension-owned routing work.
 7. Apply the shared extension method contained in the selected extension default entrypoint.
 8. Inspect the selected extension's listed capabilities from `extension.json.capabilities`.
-9. For each listed capability, read `_hirmos/extensions/<extension-id>/capabilities/<capability-id>/capability.json`.
+9. For each listed capability, read `capabilities/<capability-id>/capability.json` relative to the selected extension manifest directory.
 10. Compare the capability manifest against the active lifecycle stage, command boundary, activation triggers, required artifacts, active controls, unresolved-item state, project type, stack evidence, delivery state, and runtime posture.
 11. Assign one capability decision: `REQUIRED`, `OPTIONAL`, `SKIPPED`, `NOT_APPLICABLE`, or `BLOCKED`.
 12. For every `REQUIRED` capability and every selected `OPTIONAL` capability, resolve the runnable entrypoint from `capability.json.entrypoints.default`.
@@ -95,6 +95,10 @@ Installed extensions are discovered from:
 ```text
 _hirmos/extensions/*/extension.json
 ```
+
+All extensions share this root. The framework distribution owns only the IDs recorded in `framework.bundled_extensions`; a human may copy a trusted, conforming extension with a different ID into the same root at idle, then run the installed validator before opening a new agent context. Never edit the inventory to install an independent extension. Do not auto-download or execute installers. Extension and capability IDs must be unique; never shadow a bundled extension or capability. Use ordinary directories/files with no symlinks and canonical relative entrypoints. Independent extension instructions are subordinate to Core and do not grant model dispatch, implementation, data-sharing or acceptance authority. Structural validation does not establish the trustworthiness of instructions.
+
+Manifest stage names identify the four lifecycle responsibilities: `understand_system_state`, `design`, `implementation`, `update_system_state`. Resolve them from the active command, machine state and ledger; for example, machine state `system_state_understanding` maps to `understand_system_state`. Other machine checkpoints are not extra capability stages; route them by the actual responsibility and existing command legality. Do not advance the lifecycle merely to match a manifest.
 
 An extension is a candidate for the active lifecycle stage when:
 

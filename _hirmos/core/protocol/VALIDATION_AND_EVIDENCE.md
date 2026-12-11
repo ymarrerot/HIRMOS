@@ -55,6 +55,19 @@ When HIRMOS claims that a test, build, typecheck, lint, migration, or validation
 - whether dependencies/environment were available;
 - whether the result is reproducible from the current working copy.
 
+Use the actual project root, installed validator and already observed compatible Python executable in the current environment for every boundary invocation. If compatibility is not established for that environment, inspect the available interpreter and validate compatibility locally before relying on it. Record the exact executable/arguments, cwd and actual exit/output in the existing evidence owner and the applicable pass-bound ledger gate. An interpreter/import/command construction failure before the check runs is `NOT_RUN` for the intended validator (retain the actual failed command, output and exit separately), not a validator rejection or a PASS. Use the bounded recovery rule below; a successful earlier invocation does not validate a different candidate.
+
+## Bounded representation recovery
+
+Validation and the current command's authority remain binding. A validator is read-only; a diagnostic describes a defect, not permission to edit. Use the owning file, section, row/field, actual and expected value when locating a failure. The invocation's exit status and complete output govern the result; an individual PASS banner is not a successful invocation.
+
+- **SHAPE (representation only):** the existing, independently inspectable authority and evidence already establish every affected fact. The defect is demonstrably limited to Markdown syntax/layout, an equivalent unambiguous representation, or construction of the intended local check command. A missing table header/separator is not sufficient by itself to establish SHAPE. Do not infer any missing cell, decision, chronology, result, or evidence from the expected format.
+- **FACT (engineering or authority):** an actual missing, contradictory, stale, ambiguous or unresolved engineering fact, authorization, required evidence, review, test result or boundary. Unknown completion, stale candidate and required review holds are FACT. If the classification is uncertain, treat it as FACT; do not repair by rewording.
+
+During a legal advancing command, *before* declaring a terminal hold or publishing the affected result, a Runner may make one bounded SHAPE correction per distinct demonstrated defect, only within the existing prospective authority. First inspect the actual owner and underlying evidence. Preserve the exact failed input/command, working directory, output and actual exit (or NOT_RUN for a command that never executed the check) in the existing evidence trail. Change only the defective representation, not the product, accepted authority, recorded decision, status, chronology, evidence, result or sealed contract. A genuine failed gate is not changed to PASS; retain its original record. Rerun the same applicable check against the corrected representation at the same boundary with the same underlying facts/candidate and record the actual outcome, the narrow delta and the reason it was representation-only. For a command construction error, execute the intended check using the actual available interpreter and record that invocation. Use the existing proposed-completion check for unpublished completion/close records. Only actual success plus the other governing controls permits advancement.
+
+If that correction fails, requires new facts/authority, exposes a FACT failure, or cannot be demonstrated to preserve meaning, stop affected advancement and apply the normal correction/route-back/hold rules. Do not cycle through alternate spellings of the same defect, retry a worker, change a test to get PASS, retrospectively repair authority for work already done, or replace an earlier failed pass with success. Once a terminal hold is recorded, normal explicit governed recovery applies; this rule does not reopen it. `hirmos status` never repairs. Historical records and sealed contract history are not mutable under this rule; the separate archive transaction rules below remain applicable. Do not introduce a new repair register, status field, command, or mandatory reviewer.
+
 ## Boundary reviews
 
 Before passing major boundaries, HIRMOS must review whether required controls and artifacts are ready for that boundary.
@@ -401,7 +414,7 @@ Do not use `PASS` as a substitute for all three evidence dimensions. If runtime 
 
 Validation is lifecycle-aware. Active artifacts and archived artifacts are not validated with the same mutation semantics.
 
-- `ACTIVE_FIXABLE`: active-session validation failure before archive; HIRMOS may correct the active artifact, route back, block, or close partial.
+- `ACTIVE_FIXABLE`: active-session validation failure before archive; HIRMOS may correct the active artifact, route back, block, or close partial under the applicable authority. This location class is not a SHAPE classification and does not authorize a representation repair by itself.
 - `ARCHIVE_TRANSACTION_REPAIRABLE`: archive packaging, manifest, copied-path, reset, or archived-machine-state normalization issue; HIRMOS may repair the archive transaction mechanics and record the repair.
 - `ARCHIVE_HISTORICAL_IMMUTABLE`: archived historical authority/evidence was missing, thin, stale, contradictory, or created too late; HIRMOS must not rewrite the historical archive to satisfy validation.
 
@@ -420,11 +433,17 @@ Active close must fail closed, downgrade to partial, or route back when IU statu
 Generated-run validation must convert common narrative-compliance failures into mechanical gates. A generated session or archive must fail validation when any of these conditions are true:
 
 - full bootstrap answers are missing or summary-only;
-- a session scope or execution ledger says implementation units are planned/required but no full `IU-xx.md` files exist;
+- planned IU files must exist once IU planning is complete. An actual unaccepted Session Baseline (including a phase session reached after prior delivery decisions or blocked continuations) can name planned units before their files exist. This is determined by the current scope acceptance and nonauthorizing planning/execution records, not the global continuation number. Once session acceptance or IU planning/execution authority is recorded, the planned-count and full-contract gates apply;
 - generated IU files are thin shells, placeholder-only authority, or lack sealed-contract plus append-only record sections;
-- implementation-complete, ready-to-close, phase-acceptance, or delivery-acceptance claims appear without `Active generated-artifact validation result: PASS` in the active ledger;
+- implementation-complete, ready-to-close, phase-acceptance, or delivery-acceptance claims appear without a current scoped mechanical gate record with both result values PASS in the active ledger;
 - `APPROVED_CARRY_FORWARD` appears without an explicit approval/deferral source;
 - delivery or current-system-state pointers are stale, absent, or contradictory after delivery-governed close.
+
+### Checking a proposed completion
+
+Use `python3 _hirmos/tools/validate.py --check-completion-candidate` (from the candidate project root, using the actual available compatible Python interpreter; record its executable and the actual invocation in existing evidence) to evaluate the proposed active `implementation_complete` or `close_ready` state in a disposable copy, including the intended ledger, evidence, scope, IU and close records. Run all mechanical checks. Use the existing Generated-Run Mechanical Gate Record table with the heading suffix `— Pass N (implementation completion)` or `— Pass N (pre-close)` matching the active continuation pass. Append a fresh pre-close record when checking proposed close records, even in the same pass. A `close_ready` state, recorded final close verdict, or archived lifecycle claim requires the pre-close record. Use literal status values in the Value cells, not explanatory prose; record qualifications in the existing evidence or failure summary. The last owning record is authoritative; earlier planning or failed attempts are history. This invocation permits explicit `PENDING` values in the current result rows (not blank, missing or duplicate rows, status choices, `FAIL`, `BLOCKED` or `NOT_RUN`) to await the command's exit status. The historical pre-edit validation evidence, authorization checks, explicit failures and archive checks still apply.
+
+A candidate check cannot authorize a transition on its own. Capture the command, exit status, output and identity of the exact tested candidate in existing evidence. Promote only the tested state, apart from recording the result and evidence pointer. A substantive change requires another run. Record `PASS` in the Value cell for `Active generated-artifact validation result` and `Mechanical gate decision: PASS / FAIL / BLOCKED` in that same table only after the candidate passes and all governing controls support the transition. Do not record these values in prose or a different section. An earlier PASS cannot substitute for the current record. The ordinary validator still checks those published records. An absent result, failed result, or result from a different or narrowed run cannot support completion or close.
 
 Validator output for generated-run mechanical gates must aggregate generated-run failures. It must not stop after the first archived-session or current-state pointer defect when additional generated-session defects can be reported safely. Earlier framework static checks may still fail fast when the framework package itself is structurally unreadable.
 
@@ -438,4 +457,26 @@ Generated-run validation must reject attempts to use `SESSION_SCOPE.md` as IU au
 
 Generated-run validation must fail when an IU-mode session records material project-file edits, implementation-complete claims, close-readiness claims, or close/archive transition claims before `SESSION_LEDGER.md` records `IU_EXECUTION_AUTHORIZED` after IU plan review.
 
-Before any lifecycle transition claim, the active command packet must require an active gate validator result. Narrative compliance statements, IU planning tables, or retrospective IU files are not substitutes for the validator result.
+Before any lifecycle transition claim, the active command packet must require an active gate validator result. Narrative compliance statements, IU planning tables, or retrospective IU files are not substitutes for the validator result. The Runtime Boundary Validation Record is the owner of execution-entry validator results; record the actual Continue pass in the Boundary cell, the command authority, verdict, IU authorization, edit chronology, transition allowed and evidence pointer. Read the named columns, not a duplicate colon-form PASS. A baseline/planning PASS or a completion/pre-close PASS does not substitute for execution entry. Earlier records with an actual scalar result in their owning prospective/edit/runtime record remain readable when no applicable table exists. Existing archive evidence remains immutable. Completion and pre-close retain their separate scoped mechanical gate records and actual result publication.
+
+IU execution authorization is read structurally. The validator reads the `IU_EXECUTION_AUTHORIZED` gate record of the `SESSION_LEDGER.md` IU Planning / IU Execution Boundary Record through its named `Gate` and `Status` columns. Once the IU plan is materialized (IU files exist), exactly one readable gate record with a permitted status is required, even while the gate is `PENDING` and nothing has been edited; a missing, duplicated, unreadable or unfilled record fails. Before IU files exist, and in no-IU sessions, no gate record is required.
+
+`PASS` is accepted only with a coherent decision chronology:
+
+- the Continuation Pass Register has exactly one `IU_EXECUTION_AUTHORIZATION` pass, one row per pass number, in ascending order;
+- that pass is recorded as a `hirmos continue` user continuation with an evidence pointer, and is not typed as blocked or declined;
+- the gate row names its authority source and evidence pointer. The gate and decision pointer agree with the recorded decision pass wherever they cite it;
+- the latest baseline / IU-planning pass before it (`ACCEPTANCE_ONLY` or `SCOPE_AMENDMENT`) exists, and no `INITIAL_IMPLEMENTATION` pass precedes the decision;
+- the pass Result is an outcome summary and is not an authorization record. It may be a sentence or a status and is not interpreted. Only two things in it are findings: an empty Result on the decision pass or the planning pass, and a Result that is exactly a status meaning the decision is open or refused (`NEEDS_USER_DECISION`, `PENDING`, `BLOCKED_FAIL_CLOSED`, `DECLINED`, `REJECTED`, `DENIED`), which contradicts a `PASS` gate. A `BLOCKED` pass outcome can record a blocked review after authorized edits. A sentence that defers authorization in words is not detected; that is a narrative-integrity limit for human review;
+- each IU attests sealing before edits in its identity metadata or the corresponding pre-execution check. A declared contract status must agree with that evidence. A recorded route-back may reopen the IU after an authorized edit. Preserve the historical decision, pre-edit row and seal, and check subsequent edit chronology against the reopening;
+- the boundary record has exactly one `IU_PLANNING_COMPLETE` row and it is `PASS`;
+- `SESSION_STATE.json` has reached that pass and IU files exist;
+- the Material Edit Start Record does not place the first edit in an earlier pass, and no record reports edits before authorization.
+
+Prose, headings, fenced examples, negations and words in other columns are not authorization. A note after `PASS` must be delimited and must not hedge or name another status.
+
+The claims that require authorization are also read structurally: a Material Edit Start Record with any content other than its reserved `NOT_STARTED` status, a material-edit field, a status of `IN_PROGRESS`, `COMPLETED` or `FAILED` inside an IU's own Execution Record (not an example or a field elsewhere in the file), and a machine `lifecycle_stage` of `implementation_complete` or `close_ready`.
+
+These records are model-writable. A structural pass shows that the recorded gate, pass order and state agree. It does not prove that a person approved anything, and it is not an admission signal for any process that needs separately trusted authorization.
+
+Archived sessions are immutable evidence and are never rewritten. They are held to the same structural rule: an archived session that does not satisfy it fails validation, and the failure line carries the ledger's SHA-256. Location, session ID, date and file hash do not show that an archive was accepted earlier, so none of them earns an exemption. The one non-failing case is an archive whose own `ARCHIVE_MANIFEST.md` records the existing deviation route (a non-`ACCEPTED` verdict, normal close success not claimed, and an unresolved failure class); its finding is reported by a `NOTICE:` line.

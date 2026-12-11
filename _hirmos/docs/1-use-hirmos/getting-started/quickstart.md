@@ -108,6 +108,10 @@ HIRMOS preserves accepted outcomes.
 ```
 
 
+## Optional collaboration
+
+No additional agents are needed for ordinary solo work. To enable and configure independent engineering participation, see [Selective engineering collaboration](selective-collaboration.md).
+
 ## Updating HIRMOS later
 
 For an existing project, update HIRMOS only at an idle governed boundary:

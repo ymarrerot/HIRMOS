@@ -8,9 +8,8 @@ Create reviewer-facing technical assumption, risk, decision, and inspection mate
 
 ### Produces
 
-- `_hirmos/session/DESIGN.md`
-- `_hirmos/session/DESIGN.md technical assumptions summary`
-- `_hirmos/session/unresolved-items.md technical-review items`
+- Technical assumptions and review disposition in the active baseline authority or its adopted `DESIGN.md`.
+- Technical-review items in the focus-appropriate unresolved register when applicable.
 - `_hirmos/session/SESSION_LEDGER.md technical-review control updates`
 
 ### Terminal States
@@ -30,9 +29,8 @@ Create reviewer-facing technical assumption, risk, decision, and inspection mate
 
 ## Required inputs
 
-- `_hirmos/session/DESIGN.md`
-- `_hirmos/session/DESIGN.md`
-- `_hirmos/session/unresolved-items.md`
+- Active baseline authority selected by `SESSION_STATE.json.active_authority` and any adopted Design artifact.
+- Relevant current-state evidence and the focus-appropriate unresolved register when applicable.
 - stack/project-type evidence when applicable
 
 ## Execution controls contributed
@@ -54,6 +52,13 @@ Apply the shared Required behavior baseline in `_hirmos/core/authority/SHARED_CA
 - Third-party review pointers.
 - challenge/change path.
 
+## Baseline challenge
+
+When project policy enables `baseline_challenge`, apply the declaration at `baseline_draft_ready` in the actual `hirmos start` or `hirmos continue` that drafts the baseline, including recovery of an outstanding required challenge. Under `follow_capability`, select recommended independent consultation at `delivery_baseline` focus; other baseline focuses stay inline. `require` selects every actual applicable baseline milestone regardless of the Runner's technical concerns. Use the recorded `session_focus`; invalid canonical records follow ordinary fail-closed rules. This selection does not limit other legitimate consultation.
+
+Apply `_hirmos/core/protocol/CAPABILITY_COLLABORATION.md`. Review the complete focus-appropriate baseline before publication: for delivery focus, bind the delivery roadmap/coverage matrix, active delivery scope, relevant preliminary scopes and existing delivery-level requirements/design/register; for session focus, bind Session Scope, applicable parent authority and existing session requirements/design/register. Include relevant current-state evidence and material source inputs; authorize exploration of the complete relevant source corpus, including inputs the draft did not cite. Exclude unrelated or unauthorized data. Avoid binding mutable bookkeeping unless material; verify current authority separately.
+
+Reconcile the verified result in existing owners and apply the shared plan-stage correction and disclosure rule. An outstanding required challenge remains a readiness blocker, including on Continue; prepare a current request after lawful recovery, not a fictitious Start event. Baseline acceptance and implementation authorization remain separate.
 ## Canonical interaction posture visibility
 
 Apply the shared interaction-posture rules in `_hirmos/core/authority/SHARED_CAPABILITY_CONTROLS.md` and the canonical posture authority at `_hirmos/core/authority/INTERACTION_POSTURE.md`. Surface rich governed pause/checkpoint outputs when they support user decision-making; do not reduce checkpoint clarity to save tokens.

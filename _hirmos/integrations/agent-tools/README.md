@@ -14,11 +14,10 @@ Read and follow the instructions on _hirmos/AGENTS.md
 
 ## Scope
 
-`hirmos init` generates thin context/bootstrap files for selected tools from this registry/template surface. It does not:
+`hirmos init` generates thin context/bootstrap guidance and native per-command projections for selected tools from this registry/template surface. It does not:
 
 - invoke agents;
-- install tool-native slash commands;
-- install deep command/skill packs;
+- implement a separate native command or skill workflow;
 - duplicate HIRMOS agent-instruction doctrine;
 - run HIRMOS workflow commands.
 
@@ -54,7 +53,7 @@ The target registry is defined in [`registry.json`](./registry.json).
 
 ## Managed-block rule
 
-Shared or conventional user-owned targets use the HIRMOS managed block markers. Dedicated HIRMOS-named tool files may be fully HIRMOS-managed later, but the current implementation keeps managed blocks everywhere for one safe update algorithm:
+Always-on guidance targets use the HIRMOS managed block markers. Command and skill projections are whole-file generated surfaces with exact-content ownership checks:
 
 ```md
 <!-- HIRMOS:START -->
@@ -67,7 +66,7 @@ Rules:
 - If the target file exists and already contains a HIRMOS managed block, replace only that block.
 - If the target file exists and does not contain a HIRMOS managed block, append a HIRMOS managed block.
 - If the target file does not exist, create it with the HIRMOS managed block.
-- Never overwrite user-owned content outside the HIRMOS managed block.
+- Never overwrite user-owned content outside the HIRMOS managed block. Whole-file commands/skills may be replaced or retired only when they match the known previous registered projection. Exact intended matches remain untouched. An unresolved ownership or path conflict refuses init/update before project mutation.
 
 See [`managed-blocks.md`](./managed-blocks.md) for the exact update behavior.
 

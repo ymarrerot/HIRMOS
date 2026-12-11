@@ -2,9 +2,7 @@
 
 ## Status
 
-**Phase:** DP-3A — CLI implementation design 
-**Status:** Implemented through DP-3B and extended by DP-3C remote release install 
-**Implementation scope:** Behavior contract for the published `hirmos init` CLI. Maintainer implementation source is outside the public repository surface.
+**Status:** Terminal installer behavior contract, including ownership-aware init and update. Version selection and distribution qualification remain separate. Maintainer implementation source is outside the public repository surface.
 
 ## Purpose
 
@@ -23,7 +21,7 @@ The CLI exists to make an installed HIRMOS project discoverable to agent-native 
 It must:
 
 - make HIRMOS discoverable to selected agent tools;
-- preserve user-owned files through managed blocks;
+- preserve user-owned files through managed blocks and exact-content ownership of whole-file projections;
 - update `_hirmos/hirmos.config.json` with installed integration metadata;
 - keep the canonical HIRMOS agent instruction authority at `_hirmos/AGENTS.md`.
 
@@ -31,7 +29,7 @@ It must not:
 
 - invoke Claude, Cursor, Copilot, Codex, Gemini, OpenCode, Windsurf, Kiro, or any other agent;
 - run HIRMOS workflow commands;
-- generate slash-command packs;
+- implement independent workflow authority in native commands or skills;
 - duplicate HIRMOS agent-instruction doctrine in integration files;
 - make `_hirmos/integrations/agent-tools/` part of Core runtime behavior.
 
@@ -122,7 +120,7 @@ then `hirmos init` uses the existing `_hirmos/` folder and does not reinstall HI
 
 ### Local source mode
 
-If `_hirmos/` does not exist and `--source` is provided, DP-3B should support source paths that are either:
+If `_hirmos/` does not exist and `--source` is provided, the CLI supports source paths that are either:
 
 ```text
 /path/to/hirmos-framework.zip
@@ -151,28 +149,14 @@ hirmos init --version v1.3.1
 
 For `hirmos init`:
 
-1. Resolve `project-path` to an absolute path.
-2. If `_hirmos/` is missing:
-   - install/copy `_hirmos/` from `--source` when provided;
-   - fail clearly in `--offline` mode when no usable local source exists;
-   - otherwise download `hirmos-framework.zip` from GitHub Releases using `--version` or `latest`.
-3. Verify required framework files exist:
-   - `_hirmos/AGENTS.md`
-   - `_hirmos/hirmos.config.json`
-   - `_hirmos/integrations/agent-tools/registry.json`
-   - `_hirmos/integrations/agent-tools/templates/`
-4. Parse and normalize selected integrations.
-5. Read `_hirmos/integrations/agent-tools/registry.json`.
-6. Validate every selected integration exists in the registry.
-7. Deduplicate selected integrations while preserving registry order.
-8. Group selected integrations by target path.
-9. For each unique target path:
-   - resolve target relative to project root;
-   - load the registry template;
-   - apply the managed-block update algorithm;
-   - create parent directories as needed.
-10. Merge selected integration ids into `_hirmos/hirmos.config.json`.
-11. Print concise result summary and next steps.
+1. Resolve and inspect the selected project root. Stage a missing framework from the chosen local or remote source; do not publish it yet.
+2. Validate required payload surfaces, registry, configuration and selected integration IDs.
+3. Derive canonical registered previous projections from the installed payload and intended projections from the selected/registered integrations. A fresh source does not grant previous registration or policy.
+4. Plan all affected paths against the real project and refuse unresolved ownership/path conflicts before mutation.
+5. Publish the staged framework if missing, apply necessary projection changes and record selected IDs. Leave exact matches unchanged.
+6. Restore affected files/modes and created directories on ordinary failures; report rollback failure and retain recovery material. Report actual changes, unchanged targets and unavailable IDs.
+
+`hirmos update` uses the same projection planning and the existing idle, staged-validation, framework backup and rollback boundary. Previous ownership is derived from the installed registry and payload; the intended render uses the incoming payload. Preserve consumer policy and installed selection, including absence.
 
 ## Integration target update behavior
 
@@ -211,30 +195,7 @@ Records:
 
 ## Managed-block algorithm
 
-Use the markers from registry:
-
-```md
-<!-- HIRMOS:START -->
-<!-- HIRMOS:END -->
-```
-
-For each generated target:
-
-1. Confirm rendered template contains exactly one complete HIRMOS managed block.
-2. If target file does not exist:
-   - create parent directories;
-   - write rendered template as the full file.
-3. If target file exists and contains exactly one HIRMOS managed block:
-   - replace only that block;
-   - preserve all content before and after it.
-4. If target file exists and contains no HIRMOS managed block:
-   - append the rendered block with safe spacing;
-   - preserve all existing content.
-5. If target file contains multiple or malformed HIRMOS blocks:
-   - fail clearly;
-   - do not modify the file.
-
-The CLI must never overwrite user-owned content outside the HIRMOS managed block.
+The registry markers delimit only always-on guidance. Whole-file commands and skills have a different ownership rule. Use [Integration File Ownership and Managed Block Rules](../managed-blocks.md) for the canonical file-update, conflict and retirement rules.
 
 ## `_hirmos/hirmos.config.json` merge behavior
 
@@ -270,7 +231,7 @@ Merge rules:
 - do not remove existing integration ids;
 - normalize installed integration order according to registry order;
 - preserve ids already present but unknown to the current registry only if they are already installed;
-- write formatted JSON with two-space indentation and a trailing newline.
+- write formatted JSON only when the selected configuration changes; preserve the entire existing collaboration property including absence. On fresh installation, use explicit selected integrations without importing a package registration or policy.
 - interaction posture is not configurable through project config; HIRMOS uses the canonical posture authority in `_hirmos/core/authority/INTERACTION_POSTURE.md`.
 
 Example:
@@ -384,19 +345,9 @@ Blocking errors include:
 
 Use clear, actionable messages. Do not partially update project config if integration file generation failed.
 
-## Atomicity expectation
+## Failure recovery boundary
 
-DP-3B should implement best-effort atomic behavior:
-
-1. Validate all inputs first.
-2. Render all target updates in memory.
-3. Validate project config merge in memory.
-4. Write integration files.
-5. Write `_hirmos/hirmos.config.json` last.
-
-If a write fails, surface the file path and stop.
-
-Full transactional rollback is deferred, but avoid predictable partial writes by validating before writing.
+Complete preflight before live mutation. Stage a new installation and use the existing update framework backup. Back up only affected integration/config files and their permission bits; restore those on ordinary failure, removing only invocation-created files and empty directories. Report failures in recovery and retain the recovery material. No crash-atomic guarantee, concurrent-writer lock, persistent ownership registry or security sandbox is implied.
 
 ## Validation commands for CLI implementation
 
@@ -462,7 +413,7 @@ for npm publishing and contributor visibility.
 
 - No direct agent invocation.
 - No shell workflow commands for Requirements/System Design/Implementation.
-- No tool-native slash command generation.
+- No separate native workflow engine.
 - No extension installation.
 - No integration removal command.
 - No package publishing automation.

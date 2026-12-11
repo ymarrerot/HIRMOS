@@ -5,14 +5,15 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
+
+from _fixture_support import assert_rejected, fixture_cli_path, run_cases, run_validator
 
 HERE = Path(__file__).resolve().parent
 HIRMOS = HERE.parent
 ROOT = HIRMOS.parent.parent
-CLI = ROOT / 'tools/cli/dist/index.js'
+CLI = fixture_cli_path(ROOT)
 
 COMMANDS = ['start', 'continue', 'status', 'close']
 
@@ -24,7 +25,7 @@ def make_project() -> Path:
 
 
 def run_cli(project: Path, integrations: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(['node', str(CLI), 'init', str(project), '--integration', integrations], cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return subprocess.run(['node', str(CLI), 'init', str(project), '--integration', integrations, '--offline'], cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
 def assert_contains(path: Path, phrase: str) -> None:
@@ -90,31 +91,13 @@ def test_static_validator_rejects_broad_skill_default() -> None:
     try:
         reg_path = dst / 'integrations/agent-tools/registry.json'
         registry = json.loads(reg_path.read_text())
+        assert registry['projection_model']['broad_skill_default'] == 'disabled'
         registry['projection_model']['broad_skill_default'] = 'enabled'
         reg_path.write_text(json.dumps(registry, indent=2) + '\n')
-        result = subprocess.run([sys.executable, str(dst / 'tools/validate.py')], cwd=dst, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        assert result.returncode != 0, result.stdout
-        assert 'PROD-L8.33C-2 broad default hirmos/SKILL.md must be disabled' in result.stdout
+        assert_rejected(run_validator(dst), 'PROD-L8.33C-2 broad default hirmos/SKILL.md must be disabled')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == '__main__':
-    tests = [
-        test_cursor_generates_always_on_commands_and_per_command_skills,
-        test_claude_uses_openspec_style_command_and_skill_paths,
-        test_agents_fallback_does_not_generate_commands_or_skills,
-        test_codex_generates_project_local_skills_but_no_default_commands,
-        test_static_validator_rejects_broad_skill_default,
-    ]
-    failures = 0
-    for test in tests:
-        try:
-            test()
-            print(f'PASS: {test.__name__}')
-        except Exception as exc:
-            failures += 1
-            print(f'FAIL: {test.__name__}: {exc}')
-    if failures:
-        sys.exit(1)
-    print(f'PASS: PROD-L8.33C-2 focused fixtures ({len(tests)}/{len(tests)})')
+    raise SystemExit(run_cases(globals(), 'PROD-L8.33C-2 focused fixtures'))

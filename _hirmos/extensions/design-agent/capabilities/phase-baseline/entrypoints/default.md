@@ -23,7 +23,7 @@ Instantiate the next phase authority just in time and prepare SESSION_SCOPE.md f
 
 1. Confirm `SESSION_STATE.json.session_focus` before producing artifacts.
 2. Use the active authority and unresolved-item target required by `_hirmos/core/protocol/CAPABILITY_ROUTING.md`.
-3. Do not create artifacts outside the selected focus.
+3. Do not create artifacts outside the selected focus. At a blocked entry before phase adoption, record the actual decision-only scope/testing posture and current unresolved obligations; put a non-required unit-test rationale on the separate `If NOT_APPLICABLE or COVERED_ELSEWHERE, rationale` field (not on the posture status line); IU applicability is not yet determined (`TO_BE_DETERMINED_AFTER_SCOPE_ACCEPTANCE` if explicitly needed). Do not record a concrete planned IU count/list or create full IU files for an unadopted phase. Once entry is authorized, prepare the actual phase/session baseline and determine the applicable implementation shape at that boundary.
 4. Record capability status in `_hirmos/session/SESSION_LEDGER.md`.
 
 ## Activation triggers
